@@ -218,7 +218,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($_POST['update_metadata'])) {
             if (!is_admin()) { 
                 $_SESSION['swal_error'] = "Akses Ditolak! Hanya Admin."; 
-                header("Location: ?action=metadata"); exit; 
+                header("Location: index.php?action=metadata&meta_groupId=" . $metaGroupId); exit; 
             }
             $treeTypesText = $_POST['treeTypes'] ?? '';
             $locationsText = $_POST['locations'] ?? '';
@@ -301,7 +301,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Jika menyimpan untuk Global (groupId = 0), update juga file metadata.php sebagai fallback
             if ($metaGroupId > 0 && $dbSaved) {
                 $_SESSION['swal_success'] = "Metadata SANTI untuk Group Project #$metaGroupId berhasil disimpan (" . count($cleanTrees) . " jenis pohon, " . count($cleanLocs) . " lokasi).";
-                header("Location: ?action=metadata&meta_groupId=" . $metaGroupId);
+                header("Location: index.php?action=metadata&meta_groupId=" . $metaGroupId);
                 exit;
             }
 
@@ -355,7 +355,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $_SESSION['swal_error'] = "Gagal menyimpan file metadata. Periksa izin folder/file (Permission).";
             }
-            header("Location: ?action=metadata"); exit;
+            header("Location: index.php?action=metadata&meta_groupId=" . $metaGroupId); exit;
         }
 
         // --- MANAJEMEN GRUP ---
@@ -525,8 +525,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 
                 if ($table == 'projects') {
                     if (isset($_POST['create'])) {
+                        $reqPid = (int)($_POST['projectId'] ?? 0);
+                        $finalPid = $reqPid;
+                        $pidAdjusted = false;
+                        $needNewPid = ($finalPid <= 0);
+                        if (!$needNewPid) {
+                            $chkPid = $pdo->prepare("SELECT COUNT(*) FROM projects WHERE projectId = ?");
+                            $chkPid->execute([$finalPid]);
+                            if ((int)$chkPid->fetchColumn() > 0) {
+                                $needNewPid = true;
+                            }
+                        }
+                        if ($needNewPid) {
+                            $maxPid = (int)$pdo->query("SELECT COALESCE(MAX(projectId), 100) FROM projects")->fetchColumn();
+                            $finalPid = max(101, $maxPid + 1);
+                            $chkLoop = $pdo->prepare("SELECT COUNT(*) FROM projects WHERE projectId = ?");
+                            while (true) {
+                                $chkLoop->execute([$finalPid]);
+                                if ((int)$chkLoop->fetchColumn() === 0) break;
+                                $finalPid++;
+                            }
+                            $pidAdjusted = ($reqPid > 0 && $finalPid !== $reqPid);
+                        }
                         $pdo->prepare("INSERT INTO projects (projectId, activityName, locationName, officers, status, groupId) VALUES (?,?,?,?,?,?)")
-                            ->execute([$_POST['projectId'], $_POST['activityName'], $_POST['locationName'], $_POST['officers'], $_POST['status'], !empty($_POST['groupId']) ? (int)$_POST['groupId'] : null]);
+                            ->execute([$finalPid, $_POST['activityName'], $_POST['locationName'], $_POST['officers'], $_POST['status'], !empty($_POST['groupId']) ? (int)$_POST['groupId'] : null]);
+                        if ($pidAdjusted) {
+                            $_SESSION['swal_success'] = "Data Project #$finalPid Tersimpan (ID #$reqPid sudah terpakai, otomatis dialihkan ke #$finalPid)";
+                            header("Location: " . get_redirect_smart($table));
+                            exit;
+                        }
                     } else {
                         $pdo->prepare("UPDATE projects SET activityName=?, locationName=?, officers=?, status=?, groupId=? WHERE projectId=?")
                             ->execute([$_POST['activityName'], $_POST['locationName'], $_POST['officers'], $_POST['status'], !empty($_POST['groupId']) ? (int)$_POST['groupId'] : null, $id]);
@@ -933,6 +960,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $params = array_merge([$targetGid], array_map('intval', $ids));
                     $pdo->prepare("UPDATE projects SET groupId = ? WHERE projectId IN ($placeholders)")->execute($params);
                     $_SESSION['swal_success'] = count($ids) . " Project berhasil dipindahkan grupnya.";
+                }
+                elseif ($type == 'export_selected_projects' && $table == 'projects') {
+                    $cleanPids = array_values(array_filter(array_map('intval', $ids), function($v) { return $v > 0; }));
+                    if (!empty($cleanPids)) {
+                        $ph = implode(',', array_fill(0, count($cleanPids), '?'));
+                        $sqlExp = "SELECT p.projectId, COALESCE(pg.name, 'Unassigned') AS groupName, p.activityName, p.locationName, p.officers, p.status,
+                                          (SELECT COUNT(*) FROM geotags g WHERE g.projectId = p.projectId) AS totalGeotags
+                                   FROM projects p
+                                   LEFT JOIN project_groups pg ON pg.id = p.groupId
+                                   WHERE p.projectId IN ($ph)
+                                   ORDER BY p.projectId DESC";
+                        $stExp = $pdo->prepare($sqlExp);
+                        $stExp->execute($cleanPids);
+                        $expRows = $stExp->fetchAll(PDO::FETCH_ASSOC);
+
+                        if (ob_get_length()) ob_end_clean();
+                        header('Content-Type: text/csv; charset=utf-8');
+                        header('Content-Disposition: attachment; filename="Export_Projects_Terpilih_' . date('Y-m-d') . '.csv"');
+                        $out = fopen('php://output', 'w');
+                        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
+                        fputcsv($out, ['ID Project', 'Grup Kegiatan', 'Nama Kegiatan', 'Lokasi Project', 'Petugas', 'Status', 'Total Data Geotag']);
+                        foreach ($expRows as $er) {
+                            fputcsv($out, [
+                                $er['projectId'],
+                                $er['groupName'],
+                                $er['activityName'],
+                                $er['locationName'],
+                                $er['officers'],
+                                $er['status'],
+                                $er['totalGeotags'],
+                            ]);
+                        }
+                        fclose($out);
+                        exit;
+                    }
                 }
                 elseif ($type == 'mass_change_status' && $table == 'projects') {
                     $newStatus = in_array(($_POST['bulk_project_status'] ?? ''), ['Active', 'Completed'], true) ? $_POST['bulk_project_status'] : 'Active';

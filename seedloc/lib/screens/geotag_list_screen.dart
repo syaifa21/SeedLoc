@@ -21,7 +21,6 @@ class GeotagListScreen extends StatefulWidget {
 class _GeotagListScreenState extends State<GeotagListScreen> {
   List<Geotag> _geotags = [];
   bool _isLoading = true;
-  Position? _currentPosition;
   String _currentAccuracy = '--';
   String _currentLocationText = '--';
   Timer? _locationTimer;
@@ -30,6 +29,7 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
   bool _isSyncingQueue = false;
   String _syncQueueStatus = '';
   double _syncQueueProgress = 0.0;
+  String _selectedModeFilter = 'all'; // 'all' | 'penanaman' | 'pemantauan' | 'penilaian'
 
   @override
   void initState() {
@@ -139,7 +139,6 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
         Position position = await LocationService.getCurrentPosition();
         if (mounted) {
           setState(() {
-            _currentPosition = position;
             _currentAccuracy = '${position.accuracy.toStringAsFixed(1)} m';
             _currentLocationText = '${position.latitude.toStringAsFixed(6)}, ${position.longitude.toStringAsFixed(6)}';
           });
@@ -466,12 +465,50 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
                           ],
                         ),
                       ),
+                      // Filter Mode (Semua / Penanaman / Pemantauan / Penilaian)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final m in const [
+                                ['all', 'Semua'],
+                                ['penanaman', '1. Penanaman'],
+                                ['pemantauan', '2. Pemantauan'],
+                                ['penilaian', '3. Penilaian'],
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(m[1], style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                    selected: _selectedModeFilter == m[0],
+                                    selectedColor: m[0] == 'pemantauan'
+                                        ? const Color(0xFFF3E5F5)
+                                        : (m[0] == 'penilaian' ? const Color(0xFFFEF3C7) : const Color(0xFFE8F5E9)),
+                                    onSelected: (_) => setState(() => _selectedModeFilter = m[0]),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        itemCount: _geotags.length,
-                        itemBuilder: (context, index) {
-                          final geotag = _geotags[index];
+                      child: Builder(
+                        builder: (context) {
+                          final visibleGeotags = _selectedModeFilter == 'all'
+                              ? _geotags
+                              : _geotags.where((g) => g.activityMode == _selectedModeFilter).toList();
+                          if (visibleGeotags.isEmpty) {
+                            return const Center(
+                              child: Text('Belum ada data pada mode ini.', style: TextStyle(color: Colors.grey)),
+                            );
+                          }
+                          return ListView.builder(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            itemCount: visibleGeotags.length,
+                            itemBuilder: (context, index) {
+                              final geotag = visibleGeotags[index];
 
                     // Tentukan warna kondisi
                     Color condBg = const Color(0xFFE8F5E9);
@@ -512,18 +549,39 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // Left: Thumbnail Photo / Avatar
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: hasPhoto
-                                    ? Image.file(
-                                        File(geotag.photoPath),
-                                        width: 68,
-                                        height: 68,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => _buildAvatarFallback(index, geotag),
-                                      )
-                                    : _buildAvatarFallback(index, geotag),
+                              // Left: Thumbnail Photo / Avatar (Klik untuk pop-up foto)
+                              GestureDetector(
+                                onTap: hasPhoto ? () => _showPhotoPopup(geotag, formattedDate) : null,
+                                child: Stack(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: hasPhoto
+                                          ? Image.file(
+                                              File(geotag.photoPath),
+                                              width: 68,
+                                              height: 68,
+                                              cacheWidth: 160,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) => _buildAvatarFallback(index, geotag),
+                                            )
+                                          : _buildAvatarFallback(index, geotag),
+                                    ),
+                                    if (hasPhoto)
+                                      Positioned(
+                                        right: 4,
+                                        bottom: 4,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(3),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black54,
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: const Icon(Icons.zoom_in_rounded, color: Colors.white, size: 13),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                               const SizedBox(width: 14),
 
@@ -558,11 +616,53 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
                                     ),
                                     const SizedBox(height: 6),
 
-                                    // Row Badges (Kondisi + Sync)
+                                    // Row Badges (Mode + Plot + Kondisi + Sync)
                                     Wrap(
                                       spacing: 6,
                                       runSpacing: 4,
                                       children: [
+                                        // Mode Badge
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                                          decoration: BoxDecoration(
+                                            color: geotag.activityMode == 'pemantauan'
+                                                ? const Color(0xFFF3E5F5)
+                                                : (geotag.activityMode == 'penilaian'
+                                                    ? const Color(0xFFFEF3C7)
+                                                    : const Color(0xFFE8F5E9)),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            geotag.activityMode == 'pemantauan'
+                                                ? 'Pemantauan'
+                                                : (geotag.activityMode == 'penilaian' ? 'Penilaian' : 'Penanaman'),
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: geotag.activityMode == 'pemantauan'
+                                                  ? const Color(0xFF6A1B9A)
+                                                  : (geotag.activityMode == 'penilaian'
+                                                      ? const Color(0xFFB45309)
+                                                      : const Color(0xFF2E7D32)),
+                                            ),
+                                          ),
+                                        ),
+                                        if (geotag.plotNumber.isNotEmpty)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFE0F2FE),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              'Plot ${geotag.plotNumber}',
+                                              style: const TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF0369A1),
+                                              ),
+                                            ),
+                                          ),
                                         // Condition Badge
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
@@ -670,8 +770,10 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
                       ),
                     );
                         },
-                      ),
-                    ),
+                      );
+                    },
+                  ),
+                ),
                   ],
                 ),
       floatingActionButton: FloatingActionButton.extended(
@@ -683,6 +785,66 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
         icon: const Icon(Icons.add_rounded),
         label: const Text('Tambah Data', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
+    );
+  }
+
+  void _showPhotoPopup(Geotag geotag, String formattedDate) {
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return Dialog(
+          backgroundColor: Colors.black,
+          insetPadding: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            geotag.itemType.isNotEmpty ? geotag.itemType : 'Foto Geotag',
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '${geotag.plotNumber.isNotEmpty ? "Plot ${geotag.plotNumber} • " : ""}$formattedDate',
+                            style: const TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: Colors.white),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.65),
+                child: InteractiveViewer(
+                  minScale: 1.0,
+                  maxScale: 4.0,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+                    child: Image.file(
+                      File(geotag.photoPath),
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -704,132 +866,86 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
     );
   }
 
-  // Pilihan 2 cara input data: manual atau scan QR (bibit yang dipantau khusus)
+  // Pilihan Mode Input Data (1. Penanaman, 2. Pemantauan, 3. Penilaian, + Scan QR)
   void _showInputOptions() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (sheetContext) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Grab handle
               Container(
                 width: 40,
                 height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
+                margin: const EdgeInsets.only(bottom: 14),
                 decoration: BoxDecoration(
                   color: Colors.grey.shade300,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
               const Text(
-                'Pilih Metode Input Data',
+                'Pilih Mode Kegiatan Lapangan',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF111827)),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
-                'Tentukan cara perekaman data titik bibit atau plot lapangan',
+                'Sesuaikan input data dengan tahap kegiatan di lapangan',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
-              const SizedBox(height: 18),
-              InkWell(
+              const SizedBox(height: 14),
+              _buildModeOptionTile(
+                icon: Icons.park_rounded,
+                iconBg: const Color(0xFFE8F5E9),
+                iconColor: const Color(0xFF2E7D32),
+                title: '1. Mode Penanaman',
+                subtitle: 'Registrasi penanaman bibit baru & koordinat GPS',
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _openManualInput();
+                  _openManualInput(activityMode: 'penanaman');
                 },
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF9FAFB),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE5E7EB)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE8F5E9),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.edit_note_rounded, color: Color(0xFF2E7D32), size: 26),
-                      ),
-                      const SizedBox(width: 14),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Input Manual & GPS',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1F2937)),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Catat penanaman baru dan ambil koordinat GPS instan',
-                              style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF9CA3AF)),
-                    ],
-                  ),
-                ),
               ),
-              const SizedBox(height: 12),
-              InkWell(
+              const SizedBox(height: 10),
+              _buildModeOptionTile(
+                icon: Icons.fact_check_rounded,
+                iconBg: const Color(0xFFF3E5F5),
+                iconColor: const Color(0xFF6A1B9A),
+                title: '2. Mode Pemantauan (Sampling Plot)',
+                subtitle: 'Input Nomor Plot + Tanaman / Regenerasi Alam / Satwa',
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openManualInput(activityMode: 'pemantauan');
+                },
+              ),
+              const SizedBox(height: 10),
+              _buildModeOptionTile(
+                icon: Icons.workspace_premium_rounded,
+                iconBg: const Color(0xFFFEF3C7),
+                iconColor: const Color(0xFFB45309),
+                title: '3. Mode Penilaian',
+                subtitle: 'Input sampling penilaian (Nomor Plot, fase tahun, ukuran)',
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openManualInput(activityMode: 'penilaian');
+                },
+              ),
+              const SizedBox(height: 10),
+              _buildModeOptionTile(
+                icon: Icons.qr_code_scanner_rounded,
+                iconBg: const Color(0xFFE0F2FE),
+                iconColor: const Color(0xFF0284C7),
+                title: 'Scan QR Blanko / Pohon PUP',
+                subtitle: 'Isi QR baru atau pantau pohon ber-QR secara timeseries',
                 onTap: () {
                   Navigator.pop(sheetContext);
                   _openQrScanner();
                 },
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF9FAFB),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE5E7EB)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0F2FE),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF0284C7), size: 24),
-                      ),
-                      const SizedBox(width: 14),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Scan QR Blanko / Pohon Terdaftar',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF1F2937)),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Plot Ukur Permanen (PUP) untuk monitoring timeseries',
-                              style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF9CA3AF)),
-                    ],
-                  ),
-                ),
               ),
             ],
           ),
@@ -838,13 +954,56 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
     );
   }
 
-  Future<void> _openManualInput() async {
+  Widget _buildModeOptionTile({
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF9FAFB),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, color: iconColor, size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF1F2937))),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
+                ],
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF9CA3AF)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openManualInput({String activityMode = 'penanaman'}) async {
     // CEK KRITIS: Pastikan Project ID sudah dimuat
     if (_activeProject == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Tidak ada Proyek aktif. Gagal menambah data.')),
       );
-      // Coba muat ulang proyek aktif
       await _loadActiveProject();
       return;
     }
@@ -852,11 +1011,12 @@ class _GeotagListScreenState extends State<GeotagListScreen> {
     final result = await Navigator.push(
       context,
       MaterialPageRoute(
-        // FIX KRITIS: Menggunakan Project ID dari state _activeProject
-        builder: (_) => FieldDataScreen(projectId: _activeProject!.projectId),
+        builder: (_) => FieldDataScreen(
+          projectId: _activeProject!.projectId,
+          initialMode: activityMode,
+        ),
       ),
     );
-    // Reload data when returning from add screen if data was saved
     if (result == true) {
       _loadGeotags();
     }

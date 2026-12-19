@@ -73,8 +73,10 @@ class LocationService {
     // Gunakan timeout agar tidak loading selamanya (15 detik)
     try {
       return await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.best, // Tetap 'Best' agar kompatibel
-        timeLimit: const Duration(seconds: 15),
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 15),
+        ),
       );
     } catch (e) {
       // Fallback ke lokasi terakhir jika gagal fetch
@@ -157,7 +159,7 @@ class KalmanFilterPosition {
   double longitude;
   double accuracy;
 
-  double _processNoise = 0.001; // Q
+  final double _processNoise = 0.001; // Q
   double _measurementNoise = 10.0; // R
   double _errorCovarianceLat = 1.0; // P
   double _errorCovarianceLng = 1.0; // P

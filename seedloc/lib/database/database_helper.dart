@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/project.dart';
@@ -29,7 +28,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'seedloc.db');
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -47,6 +46,12 @@ class DatabaseHelper {
       await db.execute('ALTER TABLE geotags ADD COLUMN diameterCm REAL');
       await db.execute("ALTER TABLE geotags ADD COLUMN officerName TEXT DEFAULT ''");
       await _createMonitoringHistory(db);
+    }
+    if (oldVersion < 5) {
+      await db.execute("ALTER TABLE geotags ADD COLUMN activityMode TEXT DEFAULT 'penanaman'");
+      await db.execute("ALTER TABLE geotags ADD COLUMN plotNumber TEXT DEFAULT ''");
+      await db.execute("ALTER TABLE geotags ADD COLUMN subType TEXT DEFAULT ''");
+      await db.execute("ALTER TABLE geotags ADD COLUMN countQty INTEGER");
     }
   }
 
@@ -121,6 +126,10 @@ class DatabaseHelper {
         heightCm REAL,
         diameterCm REAL,
         officerName TEXT DEFAULT '',
+        activityMode TEXT DEFAULT 'penanaman',
+        plotNumber TEXT DEFAULT '',
+        subType TEXT DEFAULT '',
+        countQty INTEGER,
         FOREIGN KEY (projectId) REFERENCES projects (projectId)
       )
     ''');

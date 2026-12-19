@@ -23,6 +23,7 @@ if ($page < 1) $page = 1;
 $offset = ($page - 1) * $per_page;
 
 try {
+    ensure_3mode_columns($pdo);
     // 1. Cek tabel monitoring_logs & qr_settings secara aman
     $has_monitoring = false;
     try {
@@ -46,10 +47,12 @@ try {
     $w_sql = !empty($where) ? "WHERE " . implode(' AND ', $where) : "";
 
     $entry_type = $_GET['entry_type'] ?? 'all';
+    if ($entry_type === 'tanam') $entry_type = 'penanaman';
+    if ($entry_type === 'monitoring') $entry_type = 'pemantauan';
 
     // Cek apakah ada data di tabel monitoring_logs
     $has_mon_data = false;
-    if ($has_monitoring && $entry_type !== 'tanam') {
+    if ($has_monitoring && ($entry_type === 'all' || $entry_type === 'pemantauan')) {
         try {
             $chk = $pdo->query("SELECT id FROM monitoring_logs LIMIT 1")->fetchColumn();
             if ($chk !== false && $chk !== null) {
@@ -63,59 +66,8 @@ try {
     $total_rows = 0;
     $data = [];
 
-    // --- KASUS 1: HANYA QUERY MONITORING ---
-    if ($entry_type === 'monitoring') {
-        if (!$has_monitoring || !$has_mon_data) {
-            $total_rows = 0;
-            $data = [];
-        } else {
-            // Helper WHERE khusus monitoring
-            $where_m = [];
-            foreach ($where as $w) {
-                $wm = str_replace('geotags.projectId', 'm.projectId', $w);
-                $wm = str_replace('geotags.id', 'm.geotagId', $wm);
-                $wm = str_replace('geotags.`condition`', 'm.`condition`', $wm);
-                $wm = str_replace('geotags.photoPath', 'm.photoPath', $wm);
-                $wm = str_replace('geotags.timestamp', 'm.timestamp', $wm);
-                $wm = str_replace('geotags.locationName', 'g.locationName', $wm);
-                $wm = str_replace('geotags.itemType', 'g.itemType', $wm);
-                $where_m[] = $wm;
-            }
-            $w_m_sql = !empty($where_m) ? "WHERE " . implode(' AND ', $where_m) : "";
-
-            $count_sql = "SELECT COUNT(m.id) FROM monitoring_logs m LEFT JOIN geotags g ON m.geotagId = g.id LEFT JOIN projects p ON m.projectId = p.projectId $w_m_sql";
-            $stmt = $pdo->prepare($count_sql);
-            $stmt->execute($params);
-            $total_rows = (int)$stmt->fetchColumn();
-
-            $sql = "SELECT m.id AS raw_id, m.id, m.geotagId AS geotag_id, m.qrId, m.projectId,
-                           COALESCE(g.itemType, 'Pohon') AS itemType,
-                           COALESCE(g.locationName, p.locationName, '-') AS locationName,
-                           COALESCE(m.latitude, g.latitude) AS latitude,
-                           COALESCE(m.longitude, g.longitude) AS longitude,
-                           m.timestamp,
-                           COALESCE(m.`condition`, g.`condition`, '-') AS `condition`,
-                           m.photoPath, m.details,
-                           COALESCE(p.officers, '-') AS officers,
-                           'monitoring' AS source_table,
-                           'Monitoring' AS entry_type,
-                           CONCAT('M-', m.id) AS display_id,
-                           CONCAT('m_', m.id) AS composite_id
-                    FROM monitoring_logs m
-                    LEFT JOIN geotags g ON m.geotagId = g.id
-                    LEFT JOIN projects p ON m.projectId = p.projectId
-                    $w_m_sql
-                    ORDER BY m.id DESC
-                    LIMIT $per_page OFFSET $offset";
-
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($params);
-            $data = $stmt->fetchAll();
-        }
-
-    // --- KASUS 2: TANAM AWAL ATAU BELUM ADA DATA MONITORING ---
-    // (Jalan super cepat menggunakan PRIMARY KEY `id` index)
-    } elseif ($entry_type === 'tanam' || !$has_mon_data) {
+    // --- KASUS 1: PENANAMAN ATAU PENILAIAN ATAU PEMANTAUAN TANPA TABEL monitoring_logs ---
+    if ($entry_type === 'penanaman' || $entry_type === 'penilaian' || !$has_mon_data) {
         $count_sql = "SELECT COUNT(geotags.id) FROM geotags LEFT JOIN projects ON geotags.projectId = projects.projectId $w_sql";
         $stmt = $pdo->prepare($count_sql);
         $stmt->execute($params);
@@ -135,8 +87,11 @@ try {
         $raw_rows = $stmt->fetchAll();
 
         foreach ($raw_rows as $row) {
+            $am = strtolower(trim((string)($row['activityMode'] ?? 'penanaman')));
+            if (!in_array($am, ['penanaman', 'pemantauan', 'penilaian'], true)) $am = 'penanaman';
+            $row['activityMode'] = $am;
             $row['source_table'] = 'geotag';
-            $row['entry_type'] = 'Tanam Awal';
+            $row['entry_type'] = ($am === 'pemantauan') ? 'Pemantauan' : (($am === 'penilaian') ? 'Penilaian' : 'Penanaman');
             $row['raw_id'] = $row['id'];
             $row['display_id'] = 'G-' . $row['id'];
             $row['geotag_id'] = $row['id'];
@@ -144,31 +99,50 @@ try {
             $data[] = $row;
         }
 
-    // --- KASUS 3: GABUNGAN (ADA DATA TANAM AWAL & ADA DATA MONITORING) ---
+    // --- KASUS 2: GABUNGAN (SEMUA MODE / PEMANTAUAN YANG MENGGABUNGKAN geotags + monitoring_logs) ---
     } else {
-        // Count Geotags
+        // Count Geotags (otomatis terfilter oleh $w_sql jika entry_type = pemantauan)
         $count_gt = "SELECT COUNT(geotags.id) FROM geotags LEFT JOIN projects ON geotags.projectId = projects.projectId $w_sql";
         $stmt = $pdo->prepare($count_gt);
         $stmt->execute($params);
         $total_gt = (int)$stmt->fetchColumn();
 
-        // Count Monitoring dengan prefix aman
+        // Count Monitoring dengan prefix aman (hilangkan filter activityMode milik geotags karena monitoring_logs selalu mode pemantauan)
         $where_m = [];
-        foreach ($where as $w) {
+        $params_m = [];
+        foreach ($where as $idxW => $w) {
+            if (strpos($w, 'geotags.activityMode') !== false) {
+                continue; // monitoring_logs selalu mode pemantauan (tidak punya parameter ? di $w)
+            }
+            if (strpos($w, 'NOT EXISTS (SELECT 1 FROM qr_blanks qbf') !== false) {
+                $where_m[] = "1=0";
+                continue;
+            }
+            if (strpos($w, 'EXISTS (SELECT 1 FROM qr_blanks qbf') !== false) {
+                $where_m[] = "1=1";
+                continue;
+            }
             $wm = str_replace('geotags.projectId', 'm.projectId', $w);
             $wm = str_replace('geotags.id', 'm.geotagId', $wm);
             $wm = str_replace('geotags.`condition`', 'm.`condition`', $wm);
             $wm = str_replace('geotags.photoPath', 'm.photoPath', $wm);
             $wm = str_replace('geotags.timestamp', 'm.timestamp', $wm);
+            $wm = str_replace('geotags.plotNumber', 'm.plotNumber', $wm);
+            $wm = str_replace('geotags.subType', "'Tanaman'", $wm);
+            $wm = str_replace('geotags.officerName', 'm.officerName', $wm);
+            $wm = str_replace('projects.officers', 'p.officers', $wm);
+            $wm = str_replace('geotags.heightCm', 'm.heightCm', $wm);
+            $wm = str_replace('geotags.diameterCm', 'm.diameterCm', $wm);
             $wm = str_replace('geotags.locationName', 'g.locationName', $wm);
             $wm = str_replace('geotags.itemType', 'g.itemType', $wm);
             $where_m[] = $wm;
         }
+        $params_m = $params;
         $w_m_sql = !empty($where_m) ? "WHERE " . implode(' AND ', $where_m) : "";
 
         $count_mon = "SELECT COUNT(m.id) FROM monitoring_logs m LEFT JOIN geotags g ON m.geotagId = g.id LEFT JOIN projects p ON m.projectId = p.projectId $w_m_sql";
         $stmt = $pdo->prepare($count_mon);
-        $stmt->execute($params);
+        $stmt->execute($params_m);
         $total_mon = (int)$stmt->fetchColumn();
 
         $total_rows = $total_gt + $total_mon;
@@ -194,7 +168,17 @@ try {
                             geotags.photoPath,
                             geotags.details,
                             COALESCE(projects.officers, '-') AS officers,
-                            'Tanam Awal' AS entry_type,
+                            COALESCE(NULLIF(geotags.activityMode, ''), 'penanaman') AS activityMode,
+                            COALESCE(geotags.plotNumber, '') AS plotNumber,
+                            COALESCE(geotags.subType, '') AS subType,
+                            geotags.countQty,
+                            geotags.heightCm,
+                            geotags.diameterCm,
+                            CASE
+                                WHEN geotags.activityMode = 'pemantauan' THEN 'Pemantauan'
+                                WHEN geotags.activityMode = 'penilaian' THEN 'Penilaian'
+                                ELSE 'Penanaman'
+                            END AS entry_type,
                             CONCAT('g_', geotags.id) AS composite_id
                         FROM geotags 
                         LEFT JOIN projects ON geotags.projectId = projects.projectId 
@@ -222,7 +206,13 @@ try {
                             m.photoPath,
                             m.details,
                             COALESCE(p.officers, '-') AS officers,
-                            'Monitoring' AS entry_type,
+                            'pemantauan' AS activityMode,
+                            COALESCE(m.plotNumber, '') AS plotNumber,
+                            'Tanaman' AS subType,
+                            NULL AS countQty,
+                            m.heightCm,
+                            m.diameterCm,
+                            'Pemantauan' AS entry_type,
                             CONCAT('m_', m.id) AS composite_id
                         FROM monitoring_logs m
                         LEFT JOIN geotags g ON m.geotagId = g.id
@@ -235,7 +225,7 @@ try {
                 ORDER BY timestamp DESC, raw_id DESC
                 LIMIT $per_page OFFSET $offset";
 
-        $combined_params = array_merge($params, $params);
+        $combined_params = array_merge($params, $params_m);
         $stmt = $pdo->prepare($sql);
         $stmt->execute($combined_params);
         $data = $stmt->fetchAll();
@@ -275,7 +265,13 @@ try {
             'raw_id' => $raw_id,
             'display_id' => $row['display_id'] ?? ((($row['source_table'] ?? '') === 'monitoring') ? 'M-' . $raw_id : 'G-' . $raw_id),
             'source_table' => $row['source_table'] ?? 'geotag',
-            'entry_type' => $row['entry_type'] ?? ((($row['source_table'] ?? '') === 'monitoring') ? 'Monitoring' : 'Tanam Awal'),
+            'activityMode' => $row['activityMode'] ?? ((($row['source_table'] ?? '') === 'monitoring') ? 'pemantauan' : 'penanaman'),
+            'plotNumber' => htmlspecialchars($row['plotNumber'] ?? ''),
+            'subType' => htmlspecialchars($row['subType'] ?? ''),
+            'countQty' => $row['countQty'] ?? null,
+            'heightCm' => $row['heightCm'] ?? null,
+            'diameterCm' => $row['diameterCm'] ?? null,
+            'entry_type' => $row['entry_type'] ?? ((($row['source_table'] ?? '') === 'monitoring') ? 'Pemantauan' : 'Penanaman'),
             'geotag_id' => (int)($row['geotag_id'] ?? $raw_id),
             'composite_id' => $row['composite_id'] ?? ((($row['source_table'] ?? '') === 'monitoring') ? 'm_' . $raw_id : 'g_' . $raw_id),
             'qrId' => $effectiveQrId,
@@ -299,9 +295,77 @@ try {
         ];
     }
 
+    // Hitung Rekap Kondisi & Per Lokasi dari seluruh data terfilter (SQL GROUP BY cepat)
+    $recapCond = ['hidup' => 0, 'merana' => 0, 'mati' => 0, 'other' => 0];
+    $recapLocMap = [];
+    try {
+        if ($entry_type !== 'monitoring_only') {
+            $stRC = $pdo->prepare("SELECT COALESCE(geotags.`condition`, '') AS cond, COALESCE(NULLIF(geotags.locationName, ''), '-') AS loc, COUNT(*) AS cnt FROM geotags LEFT JOIN projects ON geotags.projectId = projects.projectId $w_sql GROUP BY geotags.`condition`, COALESCE(NULLIF(geotags.locationName, ''), '-')");
+            $stRC->execute($params);
+            while ($rr = $stRC->fetch(PDO::FETCH_ASSOC)) {
+                $c = strtolower(trim((string)$rr['cond']));
+                $cnt = (int)$rr['cnt'];
+                $loc = (string)$rr['loc'];
+                if (!isset($recapLocMap[$loc])) $recapLocMap[$loc] = ['location' => $loc, 'total' => 0, 'hidup' => 0, 'merana' => 0, 'mati' => 0];
+                $recapLocMap[$loc]['total'] += $cnt;
+                if ($c === 'hidup' || $c === 'baik') {
+                    $recapCond['hidup'] += $cnt;
+                    $recapLocMap[$loc]['hidup'] += $cnt;
+                } elseif ($c === 'merana' || $c === 'rusak' || $c === 'cukup') {
+                    $recapCond['merana'] += $cnt;
+                    $recapLocMap[$loc]['merana'] += $cnt;
+                } elseif ($c === 'mati' || $c === 'buruk') {
+                    $recapCond['mati'] += $cnt;
+                    $recapLocMap[$loc]['mati'] += $cnt;
+                } else {
+                    $recapCond['other'] += $cnt;
+                }
+            }
+        }
+        if ($has_mon_data && ($entry_type === 'all' || $entry_type === 'pemantauan') && isset($w_m_sql)) {
+            $stRCM = $pdo->prepare("SELECT COALESCE(m.`condition`, '') AS cond, COALESCE(NULLIF(g.locationName, ''), NULLIF(p.locationName, ''), '-') AS loc, COUNT(*) AS cnt FROM monitoring_logs m LEFT JOIN geotags g ON m.geotagId = g.id LEFT JOIN projects p ON m.projectId = p.projectId $w_m_sql GROUP BY m.`condition`, COALESCE(NULLIF(g.locationName, ''), NULLIF(p.locationName, ''), '-')");
+            $stRCM->execute($params_m);
+            while ($rr = $stRCM->fetch(PDO::FETCH_ASSOC)) {
+                $c = strtolower(trim((string)$rr['cond']));
+                $cnt = (int)$rr['cnt'];
+                $loc = (string)$rr['loc'];
+                if (!isset($recapLocMap[$loc])) $recapLocMap[$loc] = ['location' => $loc, 'total' => 0, 'hidup' => 0, 'merana' => 0, 'mati' => 0];
+                $recapLocMap[$loc]['total'] += $cnt;
+                if ($c === 'hidup' || $c === 'baik') {
+                    $recapCond['hidup'] += $cnt;
+                    $recapLocMap[$loc]['hidup'] += $cnt;
+                } elseif ($c === 'merana' || $c === 'rusak' || $c === 'cukup') {
+                    $recapCond['merana'] += $cnt;
+                    $recapLocMap[$loc]['merana'] += $cnt;
+                } elseif ($c === 'mati' || $c === 'buruk') {
+                    $recapCond['mati'] += $cnt;
+                    $recapLocMap[$loc]['mati'] += $cnt;
+                } else {
+                    $recapCond['other'] += $cnt;
+                }
+            }
+        }
+    } catch (Throwable $e) {}
+
+    $recapLocs = array_values($recapLocMap);
+    usort($recapLocs, function($a, $b) { return $b['total'] <=> $a['total']; });
+    $recapTotal = max(0, (int)$total_rows);
+    $recapPayload = [
+        'total' => $recapTotal,
+        'hidup' => $recapCond['hidup'],
+        'merana' => $recapCond['merana'],
+        'mati' => $recapCond['mati'],
+        'other' => $recapCond['other'],
+        'pct_hidup' => $recapTotal > 0 ? round(($recapCond['hidup'] / $recapTotal) * 100, 1) : 0,
+        'pct_merana' => $recapTotal > 0 ? round(($recapCond['merana'] / $recapTotal) * 100, 1) : 0,
+        'pct_mati' => $recapTotal > 0 ? round(($recapCond['mati'] / $recapTotal) * 100, 1) : 0,
+        'locations' => $recapLocs,
+    ];
+
     echo json_encode([
         'status' => 'success',
         'data' => $formatted_data,
+        'recap' => $recapPayload,
         'pagination' => [
             'current_page' => $page,
             'total_pages' => $total_pages,

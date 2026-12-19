@@ -651,14 +651,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       if (mounted) {
         setState(() {
-          _mapDownloadStatus = 'Memulai unduh peta 15 km di (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})...';
+          _mapDownloadStatus = 'Memulai unduh Google Terrain 20 km di (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})...';
         });
       }
 
       final res = await OfflineMapService.downloadOfflineMap(
         centerLat: lat,
         centerLng: lng,
-        radiusKm: 15.0,
+        radiusKm: 20.0,
         onProgress: (done, total, status) {
           if (!mounted) return;
           setState(() {

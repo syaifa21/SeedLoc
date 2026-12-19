@@ -5,6 +5,16 @@ require_once 'config.php';
 require_once 'functions.php';
 require_once 'actions.php';
 
+$global_group_filter = '';
+if (!empty($_GET['groupId']) && is_numeric($_GET['groupId'])) {
+    $global_group_filter = (string)(int)$_GET['groupId'];
+} elseif (file_exists(__DIR__ . '/../public_group.json')) {
+    $__pubCfg = json_decode(@file_get_contents(__DIR__ . '/../public_group.json'), true);
+    if (!empty($__pubCfg['groupId']) && is_numeric($__pubCfg['groupId'])) {
+        $global_group_filter = (string)(int)$__pubCfg['groupId'];
+    }
+}
+
 // =================================================================
 // ENDPOINT API KHUSUS CLIENT-SIDE EXPORT
 // =================================================================
@@ -75,7 +85,7 @@ if ($action === 'list' && $table === 'geotags') {
 
 // Helper Filter (Masih dipakai untuk retensi filter saat reload/aksi lain)
 $hidden_filters = '';
-$filter_keys = ['search', 'page', 'projectId', 'condition', 'start_date', 'end_date', 'locationName', 'itemType', 'has_photo', 'is_duplicate'];
+$filter_keys = ['search', 'page', 'projectId', 'groupId', 'condition', 'start_date', 'end_date', 'locationName', 'itemType', 'has_photo', 'is_duplicate', 'plot_number', 'sub_type', 'officer_filter', 'qr_status', 'size_filter'];
 foreach ($filter_keys as $key) {
     if (isset($_GET[$key]) && $_GET[$key] !== '') {
         $hidden_filters .= '<input type="hidden" name="ret_' . htmlspecialchars($key) . '" value="' . htmlspecialchars($_GET[$key]) . '">';
@@ -181,35 +191,37 @@ foreach ($filter_keys as $key) {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 25px
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 22px
         }
 
         .card {
             background: #fff;
-            padding: 50px;
-            border-radius: 10px;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
             margin-bottom: 20px;
-            border: 1px solid #f0f0f0
+            border: 1px solid #e2e8f0
         }
 
         .btn {
             padding: 8px 14px;
             border: none;
-            border-radius: 6px;
+            border-radius: 8px;
             color: #fff;
             cursor: pointer;
             text-decoration: none;
-            font-size: 14px;
+            font-size: 13.5px;
             display: inline-flex;
             align-items: center;
-            gap: 5px;
+            gap: 6px;
             font-weight: 600;
-            transition: opacity 0.2s
+            transition: opacity 0.2s, transform 0.1s
         }
 
         .btn:hover {
-            opacity: 0.9
+            opacity: 0.92
         }
 
         .btn-p {
@@ -217,19 +229,19 @@ foreach ($filter_keys as $key) {
         }
 
         .btn-d {
-            background: #d32f2f
+            background: #DC2626
         }
 
         .btn-w {
-            background: #f39c12
+            background: #D97706
         }
 
         .btn-b {
-            background: #2196f3
+            background: #0284C7
         }
 
         .btn-i {
-            background: #1565c0
+            background: #1D4ED8
         }
 
         /* TABLE & FORMS */
@@ -274,16 +286,18 @@ foreach ($filter_keys as $key) {
         }
 
         input,
-        select {
+        select,
+        textarea {
             padding: 9px 12px;
-            border: 1px solid #ddd;
-            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
             font-size: 14px;
             outline: none
         }
 
         input:focus,
-        select:focus {
+        select:focus,
+        textarea:focus {
             border-color: #2E7D32
         }
 
@@ -358,6 +372,18 @@ foreach ($filter_keys as $key) {
                 width: 60px
             }
 
+            .main {
+                padding: 14px
+            }
+
+            .card {
+                padding: 14px
+            }
+
+            .header h2 {
+                font-size: 18px
+            }
+
             .brand span,
             .nav span {
                 display: none
@@ -380,11 +406,11 @@ foreach ($filter_keys as $key) {
 
     <?php
     if (isset($_SESSION['swal_success'])) {
-        echo "<script>Swal.fire({icon:'success',title:'Berhasil',text:'{$_SESSION['swal_success']}',timer:1500,showConfirmButton:false});</script>";
+        echo "<script>Swal.fire({icon:'success',title:'Berhasil',text:" . json_encode((string)$_SESSION['swal_success']) . ",timer:1800,showConfirmButton:false});</script>";
         unset($_SESSION['swal_success']);
     }
     if (isset($_SESSION['swal_error'])) {
-        echo "<script>Swal.fire({icon:'error',title:'Gagal',text:'{$_SESSION['swal_error']}'});</script>";
+        echo "<script>Swal.fire({icon:'error',title:'Gagal',text:" . json_encode((string)$_SESSION['swal_error']) . "});</script>";
         unset($_SESSION['swal_error']);
     }
     ?>
@@ -411,17 +437,17 @@ foreach ($filter_keys as $key) {
         <nav class="sidebar">
             <div class="brand"><img src="https://seedloc.my.id/logo.png" width="32"> <span>SeedLoc</span></div>
             <ul class="nav">
-                <li><a href="<?= build_url(['action' => 'dashboard']) ?>"
+                <li><a href="?action=dashboard"
                         class="<?= $action == 'dashboard' ? 'active' : '' ?>"><i class="fas fa-chart-pie"></i>
                         <span>Dashboard</span></a></li>
-                <li><a href="<?= build_url(['action' => 'monitor']) ?>"
+                <li><a href="?action=monitor"
                         class="<?= $action == 'monitor' ? 'active' : '' ?>"><i class="fas fa-bullseye"></i>
                         <span>Monitoring</span></a></li>
-                <li><a href="<?= build_url(['action' => 'map']) ?>" class="<?= $action == 'map' ? 'active' : '' ?>"><i
+                <li><a href="?action=map" class="<?= $action == 'map' ? 'active' : '' ?>"><i
                             class="fas fa-map-marked-alt"></i> <span>Peta Sebaran</span></a></li>
-                <li><a href="<?= build_url(['action' => 'layers']) ?>" class="<?= $action == 'layers' ? 'active' : '' ?>"><i
+                <li><a href="?action=layers" class="<?= $action == 'layers' ? 'active' : '' ?>"><i
                             class="fas fa-layer-group"></i> <span>Lapisan Overlay</span></a></li>
-                <li><a href="<?= build_url(['action' => 'list', 'table' => 'projects']) ?>"
+                <li><a href="?action=list&table=projects"
                         class="<?= ($action == 'list' && $table == 'projects') ? 'active' : '' ?>"><i
                             class="fas fa-folder-open"></i>
                         <span>Data Projects</span></a></li>
@@ -431,11 +457,11 @@ foreach ($filter_keys as $key) {
                 <li><a href="?action=metadata" class="<?= $action == 'metadata' ? 'active' : '' ?>"><i
                             class="fas fa-tags"></i>
                         <span>Kelola Metadata SANTI</span></a></li>
-                <li><a href="<?= build_url(['action' => 'list', 'table' => 'geotags']) ?>"
+                <li><a href="?action=list&table=geotags"
                         class="<?= ($action == 'list' && $table == 'geotags') ? 'active' : '' ?>"><i
                             class="fas fa-leaf"></i> <span>Data
                             Geotags</span></a></li>
-                <li><a href="<?= build_url(['action' => 'gallery']) ?>"
+                <li><a href="?action=gallery"
                         class="<?= $action == 'gallery' ? 'active' : '' ?>"><i class="fas fa-images"></i> <span>Galeri
                             Foto</span></a></li>
                 <li><a href="qr_status.php"><i class="fas fa-qrcode"></i> <span>QR &amp; Pemantauan</span></a></li>
@@ -605,7 +631,10 @@ foreach ($filter_keys as $key) {
                 $fileTrees = $meta['treeTypes'] ?? [];
                 $fileLocs = $meta['locations'] ?? [];
 
-                $selectedMetaGroup = isset($_GET['meta_groupId']) ? (int)$_GET['meta_groupId'] : (isset($_GET['groupId']) && $_GET['groupId'] !== 'all' ? (int)$_GET['groupId'] : 0);
+                $pub_meta_cfg_file = __DIR__ . '/../public_group.json';
+                $pub_meta_cfg = file_exists($pub_meta_cfg_file) ? json_decode(file_get_contents($pub_meta_cfg_file), true) : [];
+                $active_pub_meta_gid = (!empty($pub_meta_cfg['groupId']) && $pub_meta_cfg['groupId'] !== 'all') ? (int)$pub_meta_cfg['groupId'] : 0;
+                $selectedMetaGroup = isset($_GET['meta_groupId']) ? (int)$_GET['meta_groupId'] : (isset($_GET['groupId']) && $_GET['groupId'] !== 'all' ? (int)$_GET['groupId'] : $active_pub_meta_gid);
 
                 // 1. Cek tabel santi_metadata di DB (Master SANTI per Group Project)
                 $santiTrees = [];
@@ -703,54 +732,259 @@ foreach ($filter_keys as $key) {
             ?>
                 <div class="header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                     <div>
-                        <h2 style="margin:0;">Kelola Metadata SANTI (Terpisah per Group Project)</h2>
-                        <small style="color:#64748b;">Setiap Group Project memiliki daftar Jenis Pohon &amp; Lokasi Penanaman masing-masing.</small>
+                        <h2 style="margin:0; display:flex; align-items:center; gap:10px;">
+                            <span style="background:#E8F5E9; color:#2E7D32; width:36px; height:36px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center;"><i class="fas fa-sliders-h"></i></span>
+                            Kelola Metadata SANTI
+                        </h2>
+                        <small style="color:#64748b; display:block; margin-top:4px;">Atur daftar <b>Jenis Pohon</b> &amp; <b>Lokasi Penanaman</b> secara visual per Group Project (mendukung tambah cepat, edit inline, urutkan A-Z, dan paste massal).</small>
                     </div>
                     <form method="get" style="display:flex; align-items:center; gap:8px;">
                         <input type="hidden" name="action" value="metadata">
-                        <label style="font-weight:bold; font-size:13px; color:#1B5E20;">Pilih Group Project:</label>
-                        <select name="meta_groupId" onchange="this.form.submit()" style="padding:8px 14px; border:2px solid #2E7D32; border-radius:8px; font-weight:bold; background:#fff; cursor:pointer;">
+                        <label style="font-weight:600; font-size:13px; color:#1B5E20;">Group Project:</label>
+                        <select name="meta_groupId" onchange="this.form.submit()" style="padding:9px 14px; border:2px solid #2E7D32; border-radius:10px; font-weight:600; background:#fff; cursor:pointer; min-width:240px;">
                             <option value="0" <?= $selectedMetaGroup === 0 ? 'selected' : '' ?>>🌐 Global / Default Semua Grup</option>
-                            <?php foreach ($project_groups as $pg): ?>
+                            <?php foreach ($project_groups as $pg):
+                                $isActM = ($active_pub_meta_gid > 0 && $active_pub_meta_gid === (int)$pg['id']);
+                            ?>
                                 <option value="<?= (int)$pg['id'] ?>" <?= $selectedMetaGroup === (int)$pg['id'] ? 'selected' : '' ?>>
-                                    🗂️ <?= htmlspecialchars($pg['name']) ?> (#<?= (int)$pg['id'] ?>)
+                                    🗂️ <?= htmlspecialchars($pg['name']) ?> (#<?= (int)$pg['id'] ?>)<?= $isActM ? ' ★ Aktif' : '' ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
                     </form>
                 </div>
-                <div class="card" style="max-width: 860px;">
-                    <div style="background:<?= $selectedMetaGroup > 0 ? '#E8F5E9' : '#EFF6FF' ?>; border:1px solid <?= $selectedMetaGroup > 0 ? '#A5D6A7' : '#BFDBFE' ?>; padding:12px 16px; border-radius:8px; margin-bottom:18px; font-size:13px;">
-                        <?php if ($selectedMetaGroup > 0): 
-                            $gNameCur = 'Group #' . $selectedMetaGroup;
-                            foreach ($project_groups as $pg) { if ((int)$pg['id'] === $selectedMetaGroup) { $gNameCur = $pg['name']; break; } }
-                        ?>
-                            <b><i class="fas fa-layer-group"></i> Mengedit Metadata Khusus Group Project: <span style="color:#1B5E20;"><?= htmlspecialchars($gNameCur) ?></span></b>
-                            <?= $isCustomGroupMeta ? '<span style="background:#2E7D32;color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;margin-left:6px;">Tersimpan Khusus Grup Ini</span>' : '<span style="background:#F59E0B;color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;margin-left:6px;">Belum Disimpan (Masih Mengikuti Global)</span>' ?>
-                        <?php else: ?>
-                            <b><i class="fas fa-globe"></i> Mengedit Metadata Global (Default)</b> — Dipakai jika Group Project belum memiliki daftar khusus.
-                        <?php endif; ?>
+
+                <!-- Quick Group Pills -->
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                    <a href="?action=metadata&meta_groupId=0" class="btn" style="text-decoration:none; padding:6px 12px; font-size:12.5px; border-radius:20px; background:<?= $selectedMetaGroup === 0 ? '#1E293B' : '#fff' ?>; color:<?= $selectedMetaGroup === 0 ? '#fff' : '#334155' ?>; border:1px solid #CBD5E1;">
+                        <i class="fas fa-globe"></i> Global (Default)
+                    </a>
+                    <?php foreach ($project_groups as $pg):
+                        $isSelG = ($selectedMetaGroup === (int)$pg['id']);
+                        $isActM = ($active_pub_meta_gid > 0 && $active_pub_meta_gid === (int)$pg['id']);
+                    ?>
+                        <a href="?action=metadata&meta_groupId=<?= (int)$pg['id'] ?>" class="btn" style="text-decoration:none; padding:6px 12px; font-size:12.5px; border-radius:20px; background:<?= $isSelG ? '#2E7D32' : '#E8F5E9' ?>; color:<?= $isSelG ? '#fff' : '#1B5E20' ?>; border:1px solid #A5D6A7;">
+                            <?= $isActM ? '<i class="fas fa-star" style="font-size:11px;"></i> ' : '' ?><?= htmlspecialchars($pg['name']) ?>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+
+                <div class="card" style="max-width: 1120px; padding:20px; border-radius:14px;">
+                    <div style="background:<?= $selectedMetaGroup > 0 ? '#F0FDF4' : '#EFF6FF' ?>; border:1px solid <?= $selectedMetaGroup > 0 ? '#BBF7D0' : '#BFDBFE' ?>; padding:12px 16px; border-radius:10px; margin-bottom:18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; font-size:13px;">
+                        <div>
+                            <?php if ($selectedMetaGroup > 0):
+                                $gNameCur = 'Group #' . $selectedMetaGroup;
+                                foreach ($project_groups as $pg) { if ((int)$pg['id'] === $selectedMetaGroup) { $gNameCur = $pg['name']; break; } }
+                            ?>
+                                <b><i class="fas fa-layer-group" style="color:#15803D;"></i> Group Aktif: <span style="color:#15803D;"><?= htmlspecialchars($gNameCur) ?></span></b>
+                                <?= $isCustomGroupMeta ? '<span style="background:#16A34A;color:#fff;padding:3px 10px;border-radius:12px;font-size:11px;margin-left:8px;font-weight:600;">Tersimpan Khusus Grup Ini</span>' : '<span style="background:#F59E0B;color:#fff;padding:3px 10px;border-radius:12px;font-size:11px;margin-left:8px;font-weight:600;">Belum Disimpan (Mengikuti Global)</span>' ?>
+                            <?php else: ?>
+                                <b><i class="fas fa-globe" style="color:#1D4ED8;"></i> Metadata Global (Default)</b> — Dipakai otomatis jika Group Project belum memiliki daftar khusus.
+                            <?php endif; ?>
+                        </div>
+                        <span id="metaUnsavedBadge" style="display:none; background:#FEF3C7; color:#B45309; border:1px solid #FCD34D; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600;">
+                            <i class="fas fa-exclamation-circle"></i> Ada perubahan belum disimpan
+                        </span>
                     </div>
-                    <form method="post" action="actions.php">
+
+                    <form method="post" action="index.php?action=metadata&meta_groupId=<?= (int)$selectedMetaGroup ?>" id="santiMetadataForm" onsubmit="syncMetaBeforeSubmit()">
                         <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
                         <input type="hidden" name="meta_groupId" value="<?= (int)$selectedMetaGroup ?>">
-                        <div style="display:flex; gap:20px; flex-wrap:wrap;">
-                            <div style="flex:1; min-width:300px;">
-                                <label style="font-weight:bold; display:block; margin-bottom:10px;">Jenis Pohon (Tree Types) — 1 baris 1 jenis</label>
-                                <textarea name="treeTypes" rows="15" style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; font-family:monospace;"><?= htmlspecialchars(implode("\n", $allTrees)) ?></textarea>
+
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:20px;">
+                            <!-- PANEL 1: JENIS POHON -->
+                            <div style="border:1px solid #E2E8F0; border-radius:12px; background:#FAFAFA; overflow:hidden; display:flex; flex-direction:column;">
+                                <div style="background:#ECFDF5; border-bottom:1px solid #D1FAE5; padding:12px 16px; display:flex; justify-content:space-between; align-items:center;">
+                                    <div style="font-weight:700; color:#065F46; font-size:14.5px; display:flex; align-items:center; gap:8px;">
+                                        <i class="fas fa-seedling"></i> Jenis Pohon (Tree Types)
+                                    </div>
+                                    <span id="treeCountBadge" style="background:#059669; color:#fff; padding:2px 10px; border-radius:12px; font-size:12px; font-weight:600;">0 item</span>
+                                </div>
+                                <div style="padding:14px; display:flex; flex-direction:column; gap:10px; flex:1;">
+                                    <div style="display:flex; gap:8px;">
+                                        <input type="text" id="addTreeInput" placeholder="Ketik jenis pohon baru lalu Enter..." style="flex:1; padding:9px 12px; border:1px solid #CBD5E1; border-radius:8px; background:#fff;" onkeydown="if(event.key==='Enter'){event.preventDefault(); metaAddItem('tree');}">
+                                        <button type="button" class="btn btn-p" onclick="metaAddItem('tree')" style="padding:9px 14px; border-radius:8px;"><i class="fas fa-plus"></i> Tambah</button>
+                                    </div>
+                                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                                        <input type="text" id="searchTreeInput" placeholder="Cari jenis..." oninput="metaRender('tree')" style="flex:1; min-width:140px; padding:6px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:12.5px; background:#fff;">
+                                        <button type="button" class="btn" onclick="metaSort('tree')" style="background:#fff; color:#334155; border:1px solid #CBD5E1; padding:6px 10px; font-size:12px;" title="Urutkan A-Z"><i class="fas fa-sort-alpha-down"></i> A-Z</button>
+                                        <button type="button" class="btn" onclick="metaToggleRaw('tree')" id="btnRawTree" style="background:#fff; color:#0284C7; border:1px solid #BAE6FD; padding:6px 10px; font-size:12px;" title="Paste banyak baris sekaligus"><i class="fas fa-paste"></i> Paste / Teks</button>
+                                    </div>
+                                    <div id="treeListContainer" style="background:#fff; border:1px solid #E2E8F0; border-radius:8px; padding:10px; min-height:260px; max-height:360px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+                                    <textarea name="treeTypes" id="treeRawTextarea" rows="12" oninput="metaSyncFromRaw('tree')" style="display:none; width:100%; padding:10px; border:1px solid #93C5FD; border-radius:8px; font-family:monospace; font-size:13px; box-sizing:border-box;"><?= htmlspecialchars(implode("\n", $allTrees)) ?></textarea>
+                                </div>
                             </div>
-                            <div style="flex:1; min-width:300px;">
-                                <label style="font-weight:bold; display:block; margin-bottom:10px;">Daftar Lokasi Penanaman Grup Ini — 1 baris 1 lokasi</label>
-                                <textarea name="locations" rows="15" style="width:100%; padding:10px; border:1px solid #ccc; border-radius:8px; font-family:monospace;"><?= htmlspecialchars(implode("\n", $allLocs)) ?></textarea>
+
+                            <!-- PANEL 2: LOKASI PENANAMAN -->
+                            <div style="border:1px solid #E2E8F0; border-radius:12px; background:#FAFAFA; overflow:hidden; display:flex; flex-direction:column;">
+                                <div style="background:#EFF6FF; border-bottom:1px solid #DBEAFE; padding:12px 16px; display:flex; justify-content:space-between; align-items:center;">
+                                    <div style="font-weight:700; color:#1E40AF; font-size:14.5px; display:flex; align-items:center; gap:8px;">
+                                        <i class="fas fa-map-marker-alt"></i> Lokasi Penanaman
+                                    </div>
+                                    <span id="locCountBadge" style="background:#2563EB; color:#fff; padding:2px 10px; border-radius:12px; font-size:12px; font-weight:600;">0 item</span>
+                                </div>
+                                <div style="padding:14px; display:flex; flex-direction:column; gap:10px; flex:1;">
+                                    <div style="display:flex; gap:8px;">
+                                        <input type="text" id="addLocInput" placeholder="Ketik nama lokasi/blok lalu Enter..." style="flex:1; padding:9px 12px; border:1px solid #CBD5E1; border-radius:8px; background:#fff;" onkeydown="if(event.key==='Enter'){event.preventDefault(); metaAddItem('loc');}">
+                                        <button type="button" class="btn btn-b" onclick="metaAddItem('loc')" style="padding:9px 14px; border-radius:8px; background:#2563EB;"><i class="fas fa-plus"></i> Tambah</button>
+                                    </div>
+                                    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                                        <input type="text" id="searchLocInput" placeholder="Cari lokasi..." oninput="metaRender('loc')" style="flex:1; min-width:140px; padding:6px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:12.5px; background:#fff;">
+                                        <button type="button" class="btn" onclick="metaSort('loc')" style="background:#fff; color:#334155; border:1px solid #CBD5E1; padding:6px 10px; font-size:12px;" title="Urutkan A-Z"><i class="fas fa-sort-alpha-down"></i> A-Z</button>
+                                        <button type="button" class="btn" onclick="metaToggleRaw('loc')" id="btnRawLoc" style="background:#fff; color:#0284C7; border:1px solid #BAE6FD; padding:6px 10px; font-size:12px;" title="Paste banyak baris sekaligus"><i class="fas fa-paste"></i> Paste / Teks</button>
+                                    </div>
+                                    <div id="locListContainer" style="background:#fff; border:1px solid #E2E8F0; border-radius:8px; padding:10px; min-height:260px; max-height:360px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+                                    <textarea name="locations" id="locRawTextarea" rows="12" oninput="metaSyncFromRaw('loc')" style="display:none; width:100%; padding:10px; border:1px solid #93C5FD; border-radius:8px; font-family:monospace; font-size:13px; box-sizing:border-box;"><?= htmlspecialchars(implode("\n", $allLocs)) ?></textarea>
+                                </div>
                             </div>
                         </div>
-                        <div style="margin-top:25px;">
-                            <button type="submit" name="update_metadata" class="btn btn-p" style="padding:12px 25px; font-size:16px;">
+
+                        <div style="margin-top:20px; padding-top:16px; border-top:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                            <small style="color:#64748b;"><i class="fas fa-info-circle"></i> Klik ikon pensil untuk mengubah nama item, atau gunakan <b>Paste / Teks</b> untuk tempel massal dari Excel.</small>
+                            <button type="submit" name="update_metadata" class="btn btn-p" style="padding:12px 28px; font-size:15px; border-radius:10px;">
                                 <i class="fas fa-save"></i> Simpan Metadata <?= $selectedMetaGroup > 0 ? 'Grup Ini' : 'Global' ?>
                             </button>
                         </div>
                     </form>
                 </div>
+
+                <script>
+                    (function() {
+                        const metaState = {
+                            tree: <?= json_encode(array_values($allTrees), JSON_UNESCAPED_UNICODE) ?>,
+                            loc: <?= json_encode(array_values($allLocs), JSON_UNESCAPED_UNICODE) ?>
+                        };
+                        const rawVisible = { tree: false, loc: false };
+
+                        function markDirty() {
+                            const b = document.getElementById('metaUnsavedBadge');
+                            if (b) b.style.display = 'inline-flex';
+                        }
+
+                        function syncTextarea(kind) {
+                            const ta = document.getElementById(kind === 'tree' ? 'treeRawTextarea' : 'locRawTextarea');
+                            if (ta) ta.value = metaState[kind].join('\n');
+                        }
+
+                        window.metaRender = function(kind) {
+                            const container = document.getElementById(kind === 'tree' ? 'treeListContainer' : 'locListContainer');
+                            const badge = document.getElementById(kind === 'tree' ? 'treeCountBadge' : 'locCountBadge');
+                            const searchEl = document.getElementById(kind === 'tree' ? 'searchTreeInput' : 'searchLocInput');
+                            const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+                            const items = metaState[kind];
+
+                            if (badge) badge.textContent = items.length + ' item';
+                            syncTextarea(kind);
+                            if (!container) return;
+
+                            const filtered = items.map((val, idx) => ({ val, idx })).filter(o => !q || o.val.toLowerCase().includes(q));
+                            if (filtered.length === 0) {
+                                container.innerHTML = '<div style="text-align:center; color:#94a3b8; padding:30px 10px; font-size:13px;">' + (q ? 'Tidak ada item yang cocok.' : 'Belum ada data. Tambahkan di kolom atas.') + '</div>';
+                                return;
+                            }
+
+                            container.innerHTML = filtered.map(o => {
+                                const safeVal = o.val.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+                                return '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border:1px solid #E2E8F0; border-radius:8px; background:#F8FAFC;">'
+                                    + '<div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">'
+                                    + '<span style="color:#94a3b8; font-size:11.5px; min-width:22px;">' + (o.idx + 1) + '.</span>'
+                                    + '<span style="font-size:13.5px; font-weight:500; color:#1E293B; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + safeVal + '</span>'
+                                    + '</div>'
+                                    + '<div style="display:flex; gap:4px;">'
+                                    + '<button type="button" onclick="metaEditItem(\'' + kind + '\',' + o.idx + ')" style="border:none; background:#E0F2FE; color:#0369A1; width:26px; height:26px; border-radius:6px; cursor:pointer;" title="Ubah"><i class="fas fa-pen" style="font-size:11px;"></i></button>'
+                                    + '<button type="button" onclick="metaRemoveItem(\'' + kind + '\',' + o.idx + ')" style="border:none; background:#FEE2E2; color:#B91C1C; width:26px; height:26px; border-radius:6px; cursor:pointer;" title="Hapus"><i class="fas fa-times" style="font-size:12px;"></i></button>'
+                                    + '</div>'
+                                    + '</div>';
+                            }).join('');
+                        };
+
+                        window.metaAddItem = function(kind) {
+                            const inp = document.getElementById(kind === 'tree' ? 'addTreeInput' : 'addLocInput');
+                            if (!inp) return;
+                            const val = inp.value.trim();
+                            if (!val) return;
+                            const exists = metaState[kind].some(x => x.toLowerCase() === val.toLowerCase());
+                            if (exists) {
+                                Swal.fire({ icon: 'info', title: 'Sudah ada', text: '"' + val + '" sudah ada di daftar.', timer: 1600, showConfirmButton: false });
+                                return;
+                            }
+                            metaState[kind].push(val);
+                            inp.value = '';
+                            markDirty();
+                            metaRender(kind);
+                        };
+
+                        window.metaEditItem = function(kind, idx) {
+                            const cur = metaState[kind][idx];
+                            Swal.fire({
+                                title: 'Ubah Nama',
+                                input: 'text',
+                                inputValue: cur,
+                                showCancelButton: true,
+                                confirmButtonText: 'Simpan',
+                                cancelButtonText: 'Batal',
+                                confirmButtonColor: '#2E7D32'
+                            }).then(res => {
+                                if (res.isConfirmed && res.value && res.value.trim() !== '') {
+                                    metaState[kind][idx] = res.value.trim();
+                                    markDirty();
+                                    metaRender(kind);
+                                }
+                            });
+                        };
+
+                        window.metaRemoveItem = function(kind, idx) {
+                            metaState[kind].splice(idx, 1);
+                            markDirty();
+                            metaRender(kind);
+                        };
+
+                        window.metaSort = function(kind) {
+                            const hasLainnya = metaState[kind].some(x => x.toLowerCase() === 'lainnya');
+                            const rest = metaState[kind].filter(x => x.toLowerCase() !== 'lainnya').sort((a, b) => a.localeCompare(b, 'id'));
+                            if (hasLainnya) rest.push('Lainnya');
+                            metaState[kind] = rest;
+                            markDirty();
+                            metaRender(kind);
+                        };
+
+                        window.metaToggleRaw = function(kind) {
+                            rawVisible[kind] = !rawVisible[kind];
+                            const ta = document.getElementById(kind === 'tree' ? 'treeRawTextarea' : 'locRawTextarea');
+                            const box = document.getElementById(kind === 'tree' ? 'treeListContainer' : 'locListContainer');
+                            const btn = document.getElementById(kind === 'tree' ? 'btnRawTree' : 'btnRawLoc');
+                            if (ta && box) {
+                                ta.style.display = rawVisible[kind] ? 'block' : 'none';
+                                box.style.display = rawVisible[kind] ? 'none' : 'flex';
+                                if (btn) btn.innerHTML = rawVisible[kind] ? '<i class="fas fa-list"></i> Mode Kartu' : '<i class="fas fa-paste"></i> Paste / Teks';
+                            }
+                        };
+
+                        window.metaSyncFromRaw = function(kind) {
+                            const ta = document.getElementById(kind === 'tree' ? 'treeRawTextarea' : 'locRawTextarea');
+                            if (!ta) return;
+                            const lines = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+                            const seen = new Set();
+                            metaState[kind] = lines.filter(s => {
+                                const k = s.toLowerCase();
+                                if (seen.has(k)) return false;
+                                seen.add(k);
+                                return true;
+                            });
+                            const badge = document.getElementById(kind === 'tree' ? 'treeCountBadge' : 'locCountBadge');
+                            if (badge) badge.textContent = metaState[kind].length + ' item';
+                            markDirty();
+                        };
+
+                        window.syncMetaBeforeSubmit = function() {
+                            if (rawVisible.tree) metaSyncFromRaw('tree'); else syncTextarea('tree');
+                            if (rawVisible.loc) metaSyncFromRaw('loc'); else syncTextarea('loc');
+                        };
+
+                        metaRender('tree');
+                        metaRender('loc');
+                    })();
+                </script>
 
             <?php elseif ($action === 'monitor'): ?>
                 <div class="header"
@@ -1054,6 +1288,9 @@ foreach ($filter_keys as $key) {
                             <button type="button" onclick="chooseExportAll()" class="btn btn-w" style="background:#f39c12;"
                                 title="Akan mendownload data sesuai filter Grup/Waktu/Lokasi yang aktif di bawah."><i
                                     class="fas fa-download"></i> Download Data (Terfilter)</button>
+                            <button type="button" onclick="generateBeritaAcaraPDF()" class="btn btn-d" style="background:#be123c;"
+                                title="Cetak Laporan / Berita Acara PDF 1-Klik sesuai Grup & Mode aktif"><i
+                                    class="fas fa-file-pdf"></i> Berita Acara PDF</button>
                         <?php elseif ($table == 'projects'): ?>
                             <button type="button" onclick="openMassCreateProjectModal(0, '?action=list&table=projects')" class="btn btn-w" style="background:#0284C7;"
                                 title="Buat banyak Project sekaligus (Tabel Multi-Baris / Generator Lokasi & Tim / Paste Excel)"><i class="fas fa-layer-group"></i> + Mass Create Project</button>
@@ -1067,86 +1304,241 @@ foreach ($filter_keys as $key) {
                     <form class="filter-bar" id="filterForm">
                         <input type="hidden" name="action" value="list"><input type="hidden" name="table" value="<?= $table ?>">
 
-                        <?php if ($table == 'geotags'): ?>
-                            <input type="text" name="search" placeholder="Cari ID, Jenis, Lokasi, Petugas..."
-                                value="<?= htmlspecialchars($_GET['search'] ?? '') ?>" style="min-width:200px; flex:1;">
+                        <?php if ($table == 'geotags'):
+                            $selectedGeoGroup = $_GET['groupId'] ?? ($global_group_filter !== '' ? $global_group_filter : 'all');
+                            $plot_numbers_list = [];
+                            $officers_filter_list = [];
+                            try {
+                                $plot_numbers_list = $pdo->query("SELECT DISTINCT plotNumber FROM geotags WHERE plotNumber IS NOT NULL AND plotNumber != '' ORDER BY plotNumber ASC LIMIT 200")->fetchAll(PDO::FETCH_COLUMN);
+                                $offSet = [];
+                                foreach ($pdo->query("SELECT DISTINCT officerName FROM geotags WHERE officerName IS NOT NULL AND officerName != '' LIMIT 100")->fetchAll(PDO::FETCH_COLUMN) as $on) {
+                                    $offSet[trim($on)] = true;
+                                }
+                                foreach ($projects_list as $prItem) {
+                                    foreach (explode(',', (string)($prItem['officers'] ?? '')) as $part) {
+                                        $pt = trim($part);
+                                        if ($pt !== '' && $pt !== '-') $offSet[$pt] = true;
+                                    }
+                                }
+                                $officers_filter_list = array_keys($offSet);
+                                sort($officers_filter_list);
+                            } catch (Throwable $e) {}
+                        ?>
+                            <div style="width:100%; display:flex; flex-direction:column; gap:10px;">
+                                <!-- Baris 1: Pencarian & Filter Utama -->
+                                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                                    <input type="text" name="search" placeholder="Cari ID, Plot, Jenis, Lokasi, Petugas..."
+                                        value="<?= htmlspecialchars($_GET['search'] ?? '') ?>" style="min-width:220px; flex:2;">
 
-                            <select name="locationName" style="max-width:150px;">
-                                <option value="all">Lokasi</option><?php foreach ($locations_list as $loc): ?>
-                                    <option value="<?= htmlspecialchars($loc) ?>" <?= ($_GET['locationName'] ?? '') == $loc ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($loc) ?>
-                                    </option><?php endforeach; ?>
-                            </select>
+                                    <select name="groupId" id="geoGroupFilter" style="min-width:190px; flex:1; border:2px solid #2E7D32; font-weight:600;" onchange="onGeoGroupChange(this.value)">
+                                        <option value="all" <?= $selectedGeoGroup === 'all' ? 'selected' : '' ?>>Semua Grup</option>
+                                        <?php foreach ($project_groups as $p):
+                                            $isActGeoG = ($global_group_filter !== '' && (string)$global_group_filter === (string)$p['id']);
+                                        ?>
+                                            <option value="<?= (int)$p['id'] ?>" <?= (string)$selectedGeoGroup === (string)$p['id'] ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($p['name']) ?><?= $isActGeoG ? ' ★ (Aktif)' : '' ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
 
-                            <select name="itemType" style="max-width:150px;">
-                                <option value="all">Jenis</option>
-                                <option value="BLANKO" <?= ($_GET['itemType'] ?? '') == 'BLANKO' ? 'selected' : '' ?>>BLANKO (Kosong)</option>
-                                <?php foreach ($tree_types as $type): ?>
-                                    <option value="<?= htmlspecialchars($type) ?>" <?= ($_GET['itemType'] ?? '') == $type ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($type) ?>
-                                    </option><?php endforeach; ?>
-                            </select>
+                                    <select name="projectId" id="geoProjectFilter" style="min-width:210px; flex:1.2;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Project</option>
+                                        <?php foreach ($projects_list as $p):
+                                            $pGid = (string)($p['groupId'] ?? '');
+                                            $pLabel = '#' . $p['projectId'] . ' - ' . ($p['locationName'] ?: '-') . (!empty($p['activityName']) ? ' (' . $p['activityName'] . ')' : '');
+                                        ?>
+                                            <option value="<?= (int)$p['projectId'] ?>" data-gid="<?= htmlspecialchars($pGid) ?>" <?= ($_GET['projectId'] ?? '') == $p['projectId'] ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($pLabel) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
 
-                            <select name="projectId" style="max-width:150px;">
-                                <option value="all">Project</option>
-                                <?php foreach ($projects_list as $p)
-                                    echo "<option value='{$p['projectId']}' " . (($_GET['projectId'] ?? '') == $p['projectId'] ? 'selected' : '') . ">{$p['locationName']}</option>"; ?>
-                            </select>
+                                    <select name="locationName" style="min-width:140px; flex:1;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Lokasi</option>
+                                        <?php foreach ($locations_list as $loc): ?>
+                                            <option value="<?= htmlspecialchars($loc) ?>" <?= ($_GET['locationName'] ?? '') == $loc ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($loc) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
 
-                            <select name="groupId" style="max-width:150px;" onchange="loadGeotagsData(1)">
-                                <option value="all">Semua Grup</option>
-                                <?php foreach ($project_groups as $p): ?>
-                                    <option value="<?= $p['id'] ?>" <?= ($_GET['groupId'] ?? '') == $p['id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($p['name']) ?>
+                                    <select name="itemType" style="min-width:140px; flex:1;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Jenis</option>
+                                        <option value="BLANKO" <?= ($_GET['itemType'] ?? '') == 'BLANKO' ? 'selected' : '' ?>>BLANKO (Kosong)</option>
+                                        <?php foreach ($tree_types as $type): ?>
+                                            <option value="<?= htmlspecialchars($type) ?>" <?= ($_GET['itemType'] ?? '') == $type ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($type) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+
+                                <!-- Baris 2: Kondisi, Foto, Mode, Duplikat, Tanggal & Tombol -->
+                                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding-top:8px; border-top:1px dashed #e2e8f0;">
+                                    <select name="condition" style="min-width:120px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Kondisi</option>
+                                        <option value="Hidup" <?= ($_GET['condition'] ?? '') == 'Hidup' ? 'selected' : '' ?>>Hidup</option>
+                                        <option value="Merana" <?= ($_GET['condition'] ?? '') == 'Merana' ? 'selected' : '' ?>>Merana</option>
+                                        <option value="Mati" <?= ($_GET['condition'] ?? '') == 'Mati' ? 'selected' : '' ?>>Mati</option>
+                                    </select>
+
+                                    <select name="has_photo" style="min-width:120px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Foto</option>
+                                        <option value="yes" <?= ($_GET['has_photo'] ?? '') == 'yes' ? 'selected' : '' ?>>Ada Foto</option>
+                                        <option value="no" <?= ($_GET['has_photo'] ?? '') == 'no' ? 'selected' : '' ?>>Tanpa Foto</option>
+                                    </select>
+
+                                    <select name="entry_type" id="entryTypeFilter" style="min-width:155px;" onchange="syncModeTabsAndLoad(this.value)">
+                                        <option value="all">Semua Mode (3 Mode)</option>
+                                        <option value="penanaman" <?= in_array(($_GET['entry_type'] ?? ''), ['tanam', 'penanaman'], true) ? 'selected' : '' ?>>1. Mode Penanaman</option>
+                                        <option value="pemantauan" <?= in_array(($_GET['entry_type'] ?? ''), ['monitoring', 'pemantauan'], true) ? 'selected' : '' ?>>2. Mode Pemantauan</option>
+                                        <option value="penilaian" <?= ($_GET['entry_type'] ?? '') == 'penilaian' ? 'selected' : '' ?>>3. Mode Penilaian</option>
+                                    </select>
+
+                                    <select name="plot_number" style="min-width:130px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Plot</option>
+                                        <?php foreach ($plot_numbers_list as $pn): ?>
+                                            <option value="<?= htmlspecialchars($pn) ?>" <?= ($_GET['plot_number'] ?? '') === $pn ? 'selected' : '' ?>>
+                                                Plot: <?= htmlspecialchars($pn) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+
+                                    <select name="sub_type" style="min-width:145px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Sub-Tipe / Fase</option>
+                                        <option value="Tanaman" <?= ($_GET['sub_type'] ?? '') === 'Tanaman' ? 'selected' : '' ?>>Tanaman</option>
+                                        <option value="Regenerasi Alam" <?= ($_GET['sub_type'] ?? '') === 'Regenerasi Alam' ? 'selected' : '' ?>>Regenerasi Alam</option>
+                                        <option value="Satwa" <?= ($_GET['sub_type'] ?? '') === 'Satwa' ? 'selected' : '' ?>>Satwa</option>
+                                        <option value="Tahun ke-3" <?= ($_GET['sub_type'] ?? '') === 'Tahun ke-3' ? 'selected' : '' ?>>Fase: Tahun ke-3</option>
+                                        <option value="Tahun ke-5" <?= ($_GET['sub_type'] ?? '') === 'Tahun ke-5' ? 'selected' : '' ?>>Fase: Tahun ke-5</option>
+                                        <option value="Tahun ke-10" <?= ($_GET['sub_type'] ?? '') === 'Tahun ke-10' ? 'selected' : '' ?>>Fase: Tahun ke-10</option>
+                                        <option value="Tahun ke-15" <?= ($_GET['sub_type'] ?? '') === 'Tahun ke-15' ? 'selected' : '' ?>>Fase: Tahun ke-15</option>
+                                        <option value="Tahun ke-20" <?= ($_GET['sub_type'] ?? '') === 'Tahun ke-20' ? 'selected' : '' ?>>Fase: Tahun ke-20</option>
+                                    </select>
+
+                                    <select name="officer_filter" style="min-width:140px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Petugas</option>
+                                        <?php foreach ($officers_filter_list as $ofc): ?>
+                                            <option value="<?= htmlspecialchars($ofc) ?>" <?= ($_GET['officer_filter'] ?? '') === $ofc ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($ofc) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+
+                                    <select name="qr_status" style="min-width:135px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua QR</option>
+                                        <option value="with_qr" <?= ($_GET['qr_status'] ?? '') === 'with_qr' ? 'selected' : '' ?>>Pakai QR / PUP</option>
+                                        <option value="no_qr" <?= ($_GET['qr_status'] ?? '') === 'no_qr' ? 'selected' : '' ?>>Tanpa QR (Manual)</option>
+                                    </select>
+
+                                    <select name="size_filter" style="min-width:145px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Semua Ukuran</option>
+                                        <option value="h_lt_50" <?= ($_GET['size_filter'] ?? '') === 'h_lt_50' ? 'selected' : '' ?>>Tinggi &lt; 50 cm</option>
+                                        <option value="h_50_100" <?= ($_GET['size_filter'] ?? '') === 'h_50_100' ? 'selected' : '' ?>>Tinggi 50–100 cm</option>
+                                        <option value="h_gt_100" <?= ($_GET['size_filter'] ?? '') === 'h_gt_100' ? 'selected' : '' ?>>Tinggi &gt; 100 cm</option>
+                                        <option value="d_lt_10" <?= ($_GET['size_filter'] ?? '') === 'd_lt_10' ? 'selected' : '' ?>>Diameter &lt; 10 mm</option>
+                                        <option value="d_gte_10" <?= ($_GET['size_filter'] ?? '') === 'd_gte_10' ? 'selected' : '' ?>>Diameter &ge; 10 mm</option>
+                                    </select>
+
+                                    <select name="is_duplicate" style="min-width:150px;" onchange="loadGeotagsData(1)">
+                                        <option value="all">Cek Duplikat</option>
+                                        <option value="exact" <?= ($_GET['is_duplicate'] ?? '') == 'exact' ? 'selected' : '' ?>>Koordinat Persis</option>
+                                        <option value="near" <?= ($_GET['is_duplicate'] ?? '') == 'near' ? 'selected' : '' ?>>Koordinat Dekat (1m)</option>
+                                        <option value="photo" <?= ($_GET['is_duplicate'] ?? '') == 'photo' ? 'selected' : '' ?>>File Foto Sama</option>
+                                    </select>
+
+                                    <input type="date" name="start_date" value="<?= htmlspecialchars($_GET['start_date'] ?? '') ?>"
+                                        style="max-width:135px;" title="Mulai Tanggal" onchange="loadGeotagsData(1)">
+                                    <span style="color:#64748b; font-size:12px;">s/d</span>
+                                    <input type="date" name="end_date" value="<?= htmlspecialchars($_GET['end_date'] ?? '') ?>"
+                                        style="max-width:135px;" title="Sampai Tanggal" onchange="loadGeotagsData(1)">
+
+                                    <div style="margin-left:auto; display:flex; gap:6px;">
+                                        <button class="btn btn-b" type="submit"><i class="fas fa-search"></i> Cari</button>
+                                        <a href="?action=list&table=geotags&groupId=all" class="btn btn-d" title="Reset semua filter & tampilkan semua grup"><i class="fas fa-sync"></i> Reset</a>
+                                    </div>
+                                </div>
+                            </div>
+                            <script>
+                                function filterGeoProjectOptions(gid) {
+                                    var sel = document.getElementById('geoProjectFilter');
+                                    if (!sel) return;
+                                    var curVal = sel.value;
+                                    var curStillValid = false;
+                                    Array.from(sel.options).forEach(function(opt) {
+                                        if (opt.value === 'all') { opt.hidden = false; return; }
+                                        var og = opt.getAttribute('data-gid') || '';
+                                        var show = (gid === 'all' || gid === '' || og === String(gid));
+                                        opt.hidden = !show;
+                                        if (show && opt.value === curVal) curStillValid = true;
+                                    });
+                                    if (!curStillValid && curVal !== 'all') sel.value = 'all';
+                                }
+                                function onGeoGroupChange(gid) {
+                                    filterGeoProjectOptions(gid);
+                                    if (typeof loadGeotagsData === 'function') loadGeotagsData(1);
+                                }
+                                document.addEventListener('DOMContentLoaded', function() {
+                                    var gf = document.getElementById('geoGroupFilter');
+                                    if (gf) filterGeoProjectOptions(gf.value);
+                                });
+                            </script>
+                        <?php elseif ($table == 'projects'): ?>
+                            <input type="text" name="search" placeholder="Cari ID, Nama Kegiatan, Lokasi, Petugas..."
+                                value="<?= htmlspecialchars($_GET['search'] ?? '') ?>" style="flex:1; min-width:220px;">
+                            <select name="groupId" style="max-width:260px;" onchange="document.getElementById('filterForm').submit()">
+                                <option value="all" <?= ($selected_proj_group ?? 'all') === 'all' ? 'selected' : '' ?>>Semua Grup</option>
+                                <option value="unassigned" <?= ($selected_proj_group ?? '') === 'unassigned' ? 'selected' : '' ?>>
+                                    Belum Terikat Grup<?= !empty($unassigned_project_count) ? " ({$unassigned_project_count})" : '' ?>
+                                </option>
+                                <?php foreach ($project_groups as $pg):
+                                    $isActG = (isset($active_public_gid) && $active_public_gid !== 'all' && (string)$active_public_gid === (string)$pg['id']);
+                                ?>
+                                    <option value="<?= (int)$pg['id'] ?>" <?= (string)($selected_proj_group ?? '') === (string)$pg['id'] ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($pg['name']) ?><?= $isActG ? ' ★ (Grup Aktif)' : '' ?>
                                     </option>
                                 <?php endforeach; ?>
-                            </select>
-
-                            <input type="date" name="start_date" value="<?= htmlspecialchars($_GET['start_date'] ?? '') ?>"
-                                style="max-width:125px;" title="Mulai Tanggal">
-                            <input type="date" name="end_date" value="<?= htmlspecialchars($_GET['end_date'] ?? '') ?>"
-                                style="max-width:125px;" title="Sampai Tanggal">
-
-                            <select name="condition" style="max-width:150px;">
-                                <option value="all">Kondisi</option>
-                                <option value="Hidup">Hidup</option>
-                                <option value="Merana">Merana</option>
-                                <option value="Mati">Mati</option>
-                            </select>
-
-                            <select name="has_photo" style="max-width:150px;">
-                                <option value="all">Semua Foto</option>
-                                <option value="yes" <?= ($_GET['has_photo'] ?? '') == 'yes' ? 'selected' : '' ?>>Ada Foto</option>
-                                <option value="no" <?= ($_GET['has_photo'] ?? '') == 'no' ? 'selected' : '' ?>>Tanpa Foto</option>
-                            </select>
-
-                            <select name="entry_type" style="max-width:180px;" onchange="loadGeotagsData(1)">
-                                <option value="all">Semua Entri (Awal + Monitoring)</option>
-                                <option value="tanam" <?= ($_GET['entry_type'] ?? '') == 'tanam' ? 'selected' : '' ?>>Hanya Tanam Awal</option>
-                                <option value="monitoring" <?= ($_GET['entry_type'] ?? '') == 'monitoring' ? 'selected' : '' ?>>Hanya Monitoring PUP</option>
-                            </select>
-
-                            <select name="is_duplicate" style="max-width:180px;">
-                                <option value="all">Semua Data</option>
-                                <option value="exact" <?= ($_GET['is_duplicate'] ?? '') == 'exact' ? 'selected' : '' ?>>Koordinat Persis
-                                </option>
-                                <option value="near" <?= ($_GET['is_duplicate'] ?? '') == 'near' ? 'selected' : '' ?>>Koordinat Dekat (1m)
-                                </option>
-                                <option value="photo" <?= ($_GET['is_duplicate'] ?? '') == 'photo' ? 'selected' : '' ?>>File Foto Sama
-                                </option>
                             </select>
                         <?php else: ?>
                             <input type="text" name="search" placeholder="Cari..."
                                 value="<?= htmlspecialchars($_GET['search'] ?? '') ?>" style="flex:1;">
                         <?php endif; ?>
 
-                        <button class="btn btn-b" type="submit"><i class="fas fa-search"></i> Cari</button>
-                        <a href="?action=list&table=<?= $table ?>" class="btn btn-d"><i class="fas fa-sync"></i></a>
+                        <?php if ($table != 'geotags'): ?>
+                            <button class="btn btn-b" type="submit"><i class="fas fa-search"></i> Cari</button>
+                            <a href="?action=list&table=<?= $table ?>" class="btn btn-d"><i class="fas fa-sync"></i></a>
+                        <?php endif; ?>
                     </form>
 
                     <form method="post" id="bulkForm">
                         <?= $hidden_filters ?>
-                        <?php if ($table == 'geotags'): ?>
+                        <?php if ($table == 'geotags'): 
+                            $curModeTab = $_GET['entry_type'] ?? 'all';
+                            if ($curModeTab === 'tanam') $curModeTab = 'penanaman';
+                            if ($curModeTab === 'monitoring') $curModeTab = 'pemantauan';
+                        ?>
+                            <!-- Bar Rekap Data Terfilter (Total, Persentase Kondisi, Per Lokasi) -->
+                            <div id="geotagsRecapBar" style="background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:12px 15px; margin-bottom:12px; display:none;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;" id="recapSummaryBadges"></div>
+                                </div>
+                                <div id="recapLocationChips" style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0;"></div>
+                            </div>
+                            <!-- Tab Pemisah 3 Mode agar tidak pusing -->
+                            <div id="adminModeTabs" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+                                <button type="button" class="btn mode-tab-btn" data-mode="all" onclick="switchAdminModeTab('all')" style="background:<?= $curModeTab === 'all' ? '#1E293B' : '#fff' ?>; color:<?= $curModeTab === 'all' ? '#fff' : '#334155' ?>; border:1px solid #CBD5E1; padding:7px 14px; font-size:12.5px;">
+                                    <i class="fas fa-layer-group"></i> Semua Mode
+                                </button>
+                                <button type="button" class="btn mode-tab-btn" data-mode="penanaman" onclick="switchAdminModeTab('penanaman')" style="background:<?= $curModeTab === 'penanaman' ? '#2E7D32' : '#E8F5E9' ?>; color:<?= $curModeTab === 'penanaman' ? '#fff' : '#2E7D32' ?>; border:1px solid #A5D6A7; padding:7px 14px; font-size:12.5px;">
+                                    <i class="fas fa-seedling"></i> 1. Penanaman
+                                </button>
+                                <button type="button" class="btn mode-tab-btn" data-mode="pemantauan" onclick="switchAdminModeTab('pemantauan')" style="background:<?= $curModeTab === 'pemantauan' ? '#6A1B9A' : '#F3E5F5' ?>; color:<?= $curModeTab === 'pemantauan' ? '#fff' : '#6A1B9A' ?>; border:1px solid #CE93D8; padding:7px 14px; font-size:12.5px;">
+                                    <i class="fas fa-clipboard-check"></i> 2. Pemantauan (Sampling Plot)
+                                </button>
+                                <button type="button" class="btn mode-tab-btn" data-mode="penilaian" onclick="switchAdminModeTab('penilaian')" style="background:<?= $curModeTab === 'penilaian' ? '#D97706' : '#FEF3C7' ?>; color:<?= $curModeTab === 'penilaian' ? '#fff' : '#B45309' ?>; border:1px solid #FCD34D; padding:7px 14px; font-size:12.5px;">
+                                    <i class="fas fa-award"></i> 3. Penilaian
+                                </button>
+                            </div>
                             <div
                                 style="background:#e8f5e9;padding:12px;border-radius:8px;margin-bottom:15px;display:flex;gap:10px;align-items:center;border:1px solid #c8e6c9;flex-wrap:wrap;">
                                 <i class="fas fa-check-square" style="color:#2E7D32;"></i> <b>Aksi Terpilih:</b>
@@ -1167,6 +1559,34 @@ foreach ($filter_keys as $key) {
                             </div>
                             <script>function toggleBulkInputs(val) { var t = document.getElementById('newTreeTypeInput'); if (val === 'mass_edit_type') { t.style.display = 'inline-block'; t.required = true; } else { t.style.display = 'none'; t.required = false; } }</script>
                         <?php elseif ($table == 'projects'): ?>
+                            <?php
+                                $curProjG = $selected_proj_group ?? 'all';
+                                $activePubName = '';
+                                if (!empty($active_public_gid) && $active_public_gid !== 'all') {
+                                    foreach ($project_groups as $pgItem) {
+                                        if ((string)$pgItem['id'] === (string)$active_public_gid) {
+                                            $activePubName = $pgItem['name'];
+                                            break;
+                                        }
+                                    }
+                                }
+                            ?>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center;">
+                                <?php if ($activePubName !== ''): ?>
+                                    <a href="?action=list&table=projects&groupId=<?= urlencode((string)$active_public_gid) ?>" class="btn"
+                                       style="background:<?= (string)$curProjG === (string)$active_public_gid ? '#2E7D32' : '#E8F5E9' ?>; color:<?= (string)$curProjG === (string)$active_public_gid ? '#fff' : '#2E7D32' ?>; border:1px solid #A5D6A7; padding:7px 14px; font-size:12.5px; text-decoration:none;">
+                                        <i class="fas fa-star"></i> Grup Aktif: <?= htmlspecialchars($activePubName) ?>
+                                    </a>
+                                <?php endif; ?>
+                                <a href="?action=list&table=projects&groupId=unassigned" class="btn"
+                                   style="background:<?= $curProjG === 'unassigned' ? '#D97706' : '#FEF3C7' ?>; color:<?= $curProjG === 'unassigned' ? '#fff' : '#B45309' ?>; border:1px solid #FCD34D; padding:7px 14px; font-size:12.5px; text-decoration:none;">
+                                    <i class="fas fa-unlink"></i> Belum Terikat Grup (<?= (int)($unassigned_project_count ?? 0) ?>)
+                                </a>
+                                <a href="?action=list&table=projects&groupId=all" class="btn"
+                                   style="background:<?= $curProjG === 'all' ? '#1E293B' : '#fff' ?>; color:<?= $curProjG === 'all' ? '#fff' : '#334155' ?>; border:1px solid #CBD5E1; padding:7px 14px; font-size:12.5px; text-decoration:none;">
+                                    <i class="fas fa-layer-group"></i> Semua Grup
+                                </a>
+                            </div>
                             <div
                                 style="background:#eff6ff;padding:12px;border-radius:8px;margin-bottom:15px;display:flex;gap:10px;align-items:center;border:1px solid #bfdbfe;flex-wrap:wrap;">
                                 <i class="fas fa-check-square" style="color:#0284C7;"></i> <b>Aksi Massal Project Terpilih:</b>
@@ -1175,6 +1595,8 @@ foreach ($filter_keys as $key) {
                                     <option value="">-- Pilih Aksi --</option>
                                     <option value="mass_move_group">Pindahkan ke Grup Kegiatan</option>
                                     <option value="mass_change_status">Ubah Status Project (Active/Completed)</option>
+                                    <option value="export_selected_projects">Export Data Project (CSV / Excel)</option>
+                                    <option value="copy_share_projects">Salin Daftar Project (Share WA)</option>
                                     <option value="delete_selected">Hapus Project Terpilih</option>
                                 </select>
                                 <select name="bulk_group_id" id="bulkProjectGroupInput" style="display:none; border-color:#0284C7;">
@@ -1211,7 +1633,7 @@ foreach ($filter_keys as $key) {
                                                 <th width="40">No</th>
                                                 <th>Foto</th>
                                                 <th>ID</th>
-                                                <th>Tipe</th>
+                                                <th>Mode &amp; Plot</th>
                                                 <th>QR Code</th>
                                                 <th>Jenis</th>
                                                 <th>Petugas</th>
@@ -1458,46 +1880,43 @@ foreach ($filter_keys as $key) {
 
                 <!-- Modal Buat Grup -->
                 <div id="createGroupModal"
-                    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center;">
-                    <div class="card" style="width:100%; max-width:400px; padding:25px;">
-                        <h3 style="margin-top:0;">Buat Grup Baru</h3>
-                        <form method="post">
+                    style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; justify-content:center; align-items:center; padding:16px;">
+                    <div class="card" style="width:100%; max-width:460px; padding:0; border-radius:14px; overflow:hidden; margin:0;">
+                        <div style="background:#f8fafc; border-bottom:1px solid #e2e8f0; padding:16px 20px; display:flex; justify-content:space-between; align-items:center;">
+                            <h3 style="margin:0; font-size:16px; color:#0f172a;"><i class="fas fa-layer-group" style="color:#2E7D32;"></i> Buat Grup Baru</h3>
+                            <button type="button" onclick="document.getElementById('createGroupModal').style.display='none'" style="background:none; border:none; font-size:18px; color:#64748b; cursor:pointer;">&times;</button>
+                        </div>
+                        <form method="post" style="padding:20px;">
                             <input type="hidden" name="create_group" value="1">
                             <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
-                            <div style="margin-bottom:15px;">
-                                <label>Nama Grup / Kegiatan</label><br>
-                                <input type="text" name="name" required
-                                    style="width:100%; padding:10px; margin-top:5px; border:1px solid #ccc; border-radius:5px;"
-                                    placeholder="Misal: Penanaman Jabar">
+                            <div style="margin-bottom:14px;">
+                                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:6px;">Nama Grup / Kegiatan</label>
+                                <input type="text" name="name" required style="width:100%; box-sizing:border-box;" placeholder="Misal: Penanaman Jabar">
                             </div>
-                            <div style="margin-bottom:20px;">
-                                <label>Deskripsi Singkat (Opsional)</label><br>
-                                <input type="text" name="description"
-                                    style="width:100%; padding:10px; margin-top:5px; border:1px solid #ccc; border-radius:5px;">
+                            <div style="margin-bottom:16px;">
+                                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:6px;">Deskripsi Singkat (Opsional)</label>
+                                <input type="text" name="description" style="width:100%; box-sizing:border-box;">
                             </div>
                             <?php if (empty($unassigned_projects)): ?>
-                                <div
-                                    style="margin-bottom:20px; padding:10px; background:#fbe9e7; color:#c62828; border-radius:4px; font-size:13px;">
+                                <div style="margin-bottom:18px; padding:10px 12px; background:#fef3c7; color:#92400e; border-radius:8px; font-size:13px;">
                                     Semua project sudah memiliki grup. Anda bisa membuat grup kosong terlebih dahulu.
                                 </div>
                             <?php else: ?>
-                                <div style="margin-bottom:20px;">
-                                    <label>Pilih Project untuk dimasukkan ke Grup ini:</label><br>
-                                    <div
-                                        style="max-height:150px; overflow-y:auto; border:1px solid #ddd; padding:10px; border-radius:4px; font-size:13px; margin-top:5px; background:#f9f9f9;">
+                                <div style="margin-bottom:18px;">
+                                    <label style="display:block; font-weight:600; font-size:13px; margin-bottom:6px;">Pilih Project untuk dimasukkan ke Grup ini:</label>
+                                    <div style="max-height:160px; overflow-y:auto; border:1px solid #cbd5e1; padding:10px; border-radius:8px; font-size:13px; background:#f8fafc;">
                                         <?php foreach ($unassigned_projects as $up): ?>
-                                            <label style="display:block; margin-bottom:6px; cursor:pointer;">
+                                            <label style="display:flex; align-items:center; gap:8px; margin-bottom:6px; cursor:pointer;">
                                                 <input type="checkbox" name="projectIds[]" value="<?= $up['projectId'] ?>">
-                                                <b>#<?= $up['projectId'] ?></b> - <?= htmlspecialchars($up['activityName']) ?>
+                                                <span><b>#<?= $up['projectId'] ?></b> - <?= htmlspecialchars($up['activityName']) ?></span>
                                             </label>
                                         <?php endforeach; ?>
                                     </div>
                                 </div>
                             <?php endif; ?>
-                            <div style="text-align:right;">
-                                <button type="button" class="btn btn-d"
-                                    onclick="document.getElementById('createGroupModal').style.display='none'">Batal</button>
-                                <button type="submit" class="btn btn-p">Simpan Grup</button>
+                            <div style="display:flex; justify-content:flex-end; gap:8px; padding-top:12px; border-top:1px solid #e2e8f0;">
+                                <button type="button" class="btn btn-d" onclick="document.getElementById('createGroupModal').style.display='none'">Batal</button>
+                                <button type="submit" class="btn btn-p"><i class="fas fa-save"></i> Simpan Grup</button>
                             </div>
                         </form>
                     </div>
@@ -1505,49 +1924,47 @@ foreach ($filter_keys as $key) {
 
                 <!-- Modal Edit Grup -->
                 <div id="editGroupModal"
-                    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center;">
-                    <div class="card" style="width:100%; max-width:400px; padding:25px;">
-                        <h3 style="margin-top:0;">Edit Grup</h3>
-                        <form method="post">
+                    style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:9999; justify-content:center; align-items:center; padding:16px;">
+                    <div class="card" style="width:100%; max-width:460px; padding:0; border-radius:14px; overflow:hidden; margin:0;">
+                        <div style="background:#f8fafc; border-bottom:1px solid #e2e8f0; padding:16px 20px; display:flex; justify-content:space-between; align-items:center;">
+                            <h3 style="margin:0; font-size:16px; color:#0f172a;"><i class="fas fa-edit" style="color:#0284C7;"></i> Edit Grup</h3>
+                            <button type="button" onclick="document.getElementById('editGroupModal').style.display='none'" style="background:none; border:none; font-size:18px; color:#64748b; cursor:pointer;">&times;</button>
+                        </div>
+                        <form method="post" style="padding:20px;">
                             <input type="hidden" name="edit_group" id="editGroupId" value="">
                             <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?>">
                             <input type="hidden" name="update_projects" value="1">
-                            <div style="margin-bottom:15px;">
-                                <label>Nama Grup / Kegiatan</label><br>
-                                <input type="text" name="name" id="editGroupName" required
-                                    style="width:100%; padding:10px; margin-top:5px; border:1px solid #ccc; border-radius:5px;">
+                            <div style="margin-bottom:14px;">
+                                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:6px;">Nama Grup / Kegiatan</label>
+                                <input type="text" name="name" id="editGroupName" required style="width:100%; box-sizing:border-box;">
                             </div>
-                            <div style="margin-bottom:20px;">
-                                <label>Deskripsi Singkat (Opsional)</label><br>
-                                <input type="text" name="description" id="editGroupDesc"
-                                    style="width:100%; padding:10px; margin-top:5px; border:1px solid #ccc; border-radius:5px;">
+                            <div style="margin-bottom:16px;">
+                                <label style="display:block; font-weight:600; font-size:13px; margin-bottom:6px;">Deskripsi Singkat (Opsional)</label>
+                                <input type="text" name="description" id="editGroupDesc" style="width:100%; box-sizing:border-box;">
                             </div>
 
                             <?php if (empty($unassigned_projects)): ?>
-                                <div
-                                    style="margin-bottom:20px; padding:10px; background:#fbe9e7; color:#c62828; border-radius:4px; font-size:13px;">
+                                <div style="margin-bottom:18px; padding:10px 12px; background:#fef3c7; color:#92400e; border-radius:8px; font-size:13px;">
                                     Semua project sudah memiliki grup.
                                 </div>
                             <?php else: ?>
-                                <div style="margin-bottom:20px;">
-                                    <label>Pilih Project di Grup ini:</label><br>
-                                    <div
-                                        style="max-height:150px; overflow-y:auto; border:1px solid #ddd; padding:10px; border-radius:4px; font-size:13px; margin-top:5px; background:#f9f9f9;">
+                                <div style="margin-bottom:18px;">
+                                    <label style="display:block; font-weight:600; font-size:13px; margin-bottom:6px;">Tambahkan Project ke Grup ini:</label>
+                                    <div style="max-height:160px; overflow-y:auto; border:1px solid #cbd5e1; padding:10px; border-radius:8px; font-size:13px; background:#f8fafc;">
                                         <?php foreach ($unassigned_projects as $up): ?>
-                                            <label style="display:block; margin-bottom:6px; cursor:pointer;">
+                                            <label style="display:flex; align-items:center; gap:8px; margin-bottom:6px; cursor:pointer;">
                                                 <input type="checkbox" name="projectIds[]" value="<?= $up['projectId'] ?>"
                                                     id="edit_cb_<?= $up['projectId'] ?>" class="edit-group-checkbox">
-                                                <b>#<?= $up['projectId'] ?></b> - <?= htmlspecialchars($up['activityName']) ?>
+                                                <span><b>#<?= $up['projectId'] ?></b> - <?= htmlspecialchars($up['activityName']) ?></span>
                                             </label>
                                         <?php endforeach; ?>
                                     </div>
                                 </div>
                             <?php endif; ?>
 
-                            <div style="text-align:right;">
-                                <button type="button" class="btn btn-d"
-                                    onclick="document.getElementById('editGroupModal').style.display='none'">Batal</button>
-                                <button type="submit" class="btn btn-p">Update Grup</button>
+                            <div style="display:flex; justify-content:flex-end; gap:8px; padding-top:12px; border-top:1px solid #e2e8f0;">
+                                <button type="button" class="btn btn-d" onclick="document.getElementById('editGroupModal').style.display='none'">Batal</button>
+                                <button type="submit" class="btn btn-p"><i class="fas fa-save"></i> Update Grup</button>
                             </div>
                         </form>
                     </div>
@@ -1710,11 +2127,29 @@ foreach ($filter_keys as $key) {
                                 <div style="font-size:13px; color:#1E40AF;">
                                     <i class="fas fa-layer-group"></i> <b>Ingin membuat banyak Project sekaligus?</b> Gunakan fitur Mass Create Project (Tabel Multi-Baris / Auto-Isi Semua Lokasi SANTI / Generator / Paste Excel).
                                 </div>
-                                <button type="button" class="btn-d" onclick="openMassCreateProjectModal('<?= htmlspecialchars($global_group_filter ?: '') ?>')" style="background:#2563EB; padding:7px 14px; font-size:12.5px;">
+                                <button type="button" class="btn btn-b" onclick="openMassCreateProjectModal('<?= htmlspecialchars($global_group_filter ?: '') ?>')" style="padding:7px 14px; font-size:12.5px;">
                                     <i class="fas fa-layer-group"></i> Buka Mass Create Project
                                 </button>
                             </div>
                             <?php endif; ?>
+                            <?php
+                            $projCreateNextPid = 101;
+                            $projCreateDefaultGid = '';
+                            if ($action == 'create') {
+                                try {
+                                    $maxPidSingle = (int)$pdo->query("SELECT COALESCE(MAX(projectId), 100) FROM projects")->fetchColumn();
+                                    $projCreateNextPid = max(101, $maxPidSingle + 1);
+                                } catch (Exception $e) {}
+                                $pubCfgFileC = __DIR__ . '/../public_group.json';
+                                if (file_exists($pubCfgFileC)) {
+                                    $pubCfgC = json_decode(file_get_contents($pubCfgFileC), true);
+                                    if (!empty($pubCfgC['groupId']) && $pubCfgC['groupId'] !== 'all') {
+                                        $projCreateDefaultGid = (string)$pubCfgC['groupId'];
+                                    }
+                                }
+                            }
+                            $selectedFormGid = $d['groupId'] ?? $projCreateDefaultGid;
+                            ?>
                             <div style="margin-bottom:15px;">
                                 <label>Grup Kegiatan (Group Project)</label>
                                 <select name="groupId" id="projGroupSelect" style="width:100%;" onchange="filterProjectLocOptions(this.value)">
@@ -1722,7 +2157,7 @@ foreach ($filter_keys as $key) {
                                     <?php
                                     $groups_sel = $pdo->query("SELECT id, name FROM project_groups ORDER BY name ASC")->fetchAll();
                                     foreach ($groups_sel as $gs) {
-                                        $sel = ($d['groupId'] ?? '') == $gs['id'] ? 'selected' : '';
+                                        $sel = ((string)$selectedFormGid === (string)$gs['id']) ? 'selected' : '';
                                         echo "<option value='{$gs['id']}' $sel>{$gs['name']}</option>";
                                     }
                                     ?>
@@ -1731,8 +2166,11 @@ foreach ($filter_keys as $key) {
 
                             <div style="margin-bottom:15px;">
                                 <label>ID Project</label>
-                                <input type="number" name="projectId" value="<?= $d['projectId'] ?? '' ?>" required
-                                    style="width:100%;" placeholder="ID Project (mis. 101)">
+                                <input type="number" name="projectId" value="<?= ($action == 'create') ? $projCreateNextPid : ($d['projectId'] ?? '') ?>" required <?= ($action == 'edit') ? 'readonly style="width:100%; background:#f1f5f9;"' : 'style="width:100%;"' ?>
+                                    placeholder="ID Project (mis. <?= $projCreateNextPid ?>)">
+                                <?php if ($action == 'create'): ?>
+                                    <small style="color:#0284C7; font-size:11.5px;">* Otomatis disarankan ID aman berikutnya (#<?= $projCreateNextPid ?>). Jika ID sudah terpakai, sistem otomatis memakai ID kosong berikutnya.</small>
+                                <?php endif; ?>
                             </div>
 
                             <div style="margin-bottom:15px;">
@@ -2372,19 +2810,96 @@ foreach ($filter_keys as $key) {
             // ---------------------------------------------------------
             // GENERATOR LAINNYA (CSV, KML, ZIP)
             // ---------------------------------------------------------
+            async function generateBeritaAcaraPDF() {
+                Swal.fire({ title: 'Menyusun Berita Acara PDF...', text: 'Mengambil data sesuai filter & mode aktif', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                try {
+                    const form = document.getElementById('filterForm');
+                    const params = new URLSearchParams(new FormData(form));
+                    params.set('ajax_export', '1');
+                    params.set('type', 'pdf');
+                    const res = await fetch('?' + params.toString());
+                    const json = await res.json();
+                    if (json.status !== 'success' || !Array.isArray(json.data) || json.data.length === 0) {
+                        Swal.fire('Kosong', 'Tidak ada data pada filter aktif untuk dicetak.', 'info');
+                        return;
+                    }
+
+                    const rows = json.data;
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+
+                    const modeSelect = document.getElementById('entryTypeFilter');
+                    const modeLabel = modeSelect ? modeSelect.options[modeSelect.selectedIndex].text : 'Semua Mode';
+                    const groupSelect = document.querySelector('#filterForm select[name="groupId"]');
+                    const groupLabel = groupSelect ? groupSelect.options[groupSelect.selectedIndex].text : 'Semua Grup';
+
+                    let cHidup = 0, cMerana = 0, cMati = 0;
+                    const plotStats = {};
+                    rows.forEach(r => {
+                        const c = (r.condition || '').toLowerCase();
+                        if (c === 'hidup' || c === 'baik') cHidup++;
+                        else if (c === 'merana' || c === 'rusak' || c === 'cukup') cMerana++;
+                        else if (c === 'mati' || c === 'buruk') cMati++;
+                        const pKey = (r.plotNumber && r.plotNumber.trim() !== '') ? r.plotNumber.trim() : 'Tanpa Plot';
+                        if (!plotStats[pKey]) plotStats[pKey] = { total: 0, hidup: 0 };
+                        plotStats[pKey].total++;
+                        if (c === 'hidup' || c === 'baik') plotStats[pKey].hidup++;
+                    });
+
+                    doc.setFontSize(15);
+                    doc.setTextColor(27, 94, 32);
+                    doc.text('BERITA ACARA & LAPORAN LAPANGAN PEMULIHAN EKOSISTEM (SEEDLOC)', 14, 15);
+                    doc.setFontSize(9.5);
+                    doc.setTextColor(71, 85, 105);
+                    doc.text(`Grup: ${groupLabel}   |   Mode: ${modeLabel}   |   Tanggal Cetak: ${new Date().toLocaleString('id-ID')}`, 14, 21);
+                    doc.text(`Total Rekaman: ${rows.length}   |   Hidup: ${cHidup}   |   Merana: ${cMerana}   |   Mati: ${cMati}`, 14, 26);
+
+                    const bodyRows = rows.slice(0, 500).map((r, i) => [
+                        i + 1,
+                        r.entry_type || r.activityMode || 'Penanaman',
+                        r.plotNumber || '-',
+                        r.subType || '-',
+                        r.qrId ? ('#' + r.qrId) : '-',
+                        r.itemType || '-',
+                        r.locationName || '-',
+                        r.heightCm != null && r.heightCm !== '' ? r.heightCm + ' cm' : '-',
+                        r.diameterCm != null && r.diameterCm !== '' ? r.diameterCm + ' mm' : '-',
+                        r.condition || '-',
+                        (r.timestamp || '').slice(0, 16).replace('T', ' ')
+                    ]);
+
+                    doc.autoTable({
+                        startY: 31,
+                        head: [['No', 'Mode', 'Plot', 'Sub/Fase', 'QR', 'Jenis / Spesies', 'Lokasi', 'Tinggi', 'Diam.', 'Kondisi', 'Waktu']],
+                        body: bodyRows,
+                        styles: { fontSize: 7.5, cellPadding: 2 },
+                        headStyles: { fillColor: [46, 125, 50], textColor: 255 }
+                    });
+
+                    doc.save(`Berita_Acara_SeedLoc_${new Date().toISOString().slice(0, 10)}.pdf`);
+                    Swal.fire('Berhasil', `Berita Acara PDF (${bodyRows.length} baris) berhasil diunduh!`, 'success');
+                } catch (err) {
+                    Swal.fire('Gagal', err.message || String(err), 'error');
+                }
+            }
+
             function generateCSVClient(data, projectId) {
-                let csvContent = "\uFEFFID,Tipe Entri,QR Code,ID Bibit Asal,ProjectID,Petugas,Latitude,Longitude,Lokasi,Waktu,Jenis Pohon,Kondisi,Keterangan,URL Foto\n";
+                let csvContent = "\uFEFFID,Mode Kegiatan,No. Plot,Sub-Tipe / Fase,QR Code,ID Bibit Asal,ProjectID,Petugas,Latitude,Longitude,Lokasi,Tinggi (cm),Diameter (mm),Jumlah,Waktu,Jenis Pohon/Objek,Kondisi,Keterangan,URL Foto\n";
                 data.forEach(r => {
                     const clean = (text) => `"${(text || '').toString().replace(/"/g, '""')}"`;
-                    let isMon = (r.source_table === 'monitoring' || r.entry_type === 'Monitoring');
+                    let isMon = (r.source_table === 'monitoring' || r.entry_type === 'Monitoring' || r.entry_type === 'Pemantauan');
                     let dispId = r.display_id || (isMon ? `M-${r.raw_id || r.id}` : `G-${r.raw_id || r.id}`);
-                    let entryType = r.entry_type || (isMon ? 'Monitoring' : 'Tanam Awal');
+                    let modeLabel = r.entry_type || (r.activityMode === 'pemantauan' ? 'Pemantauan' : (r.activityMode === 'penilaian' ? 'Penilaian' : (isMon ? 'Pemantauan' : 'Penanaman')));
+                    let plotNo = r.plotNumber || '-';
+                    let subType = r.subType || '-';
                     let qrCode = r.qrId ? '#' + r.qrId : '-';
                     let parentId = r.geotag_id ? '#' + r.geotag_id : '#' + (r.raw_id || r.id);
 
                     let row = [
                         clean(dispId),
-                        clean(entryType),
+                        clean(modeLabel),
+                        clean(plotNo),
+                        clean(subType),
                         clean(qrCode),
                         clean(parentId),
                         clean(r.projectId),
@@ -2392,6 +2907,9 @@ foreach ($filter_keys as $key) {
                         clean(r.latitude),
                         clean(r.longitude),
                         clean(r.locationName),
+                        clean(r.heightCm ?? ''),
+                        clean(r.diameterCm ?? ''),
+                        clean(r.countQty ?? ''),
                         clean(r.timestamp),
                         clean(r.itemType),
                         clean(r.condition),
@@ -2402,7 +2920,7 @@ foreach ($filter_keys as $key) {
                 });
                 const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
                 saveAs(blob, `Export_Geotags_${projectId}_${new Date().toISOString().slice(0, 10)}.csv`);
-                Swal.fire('Selesai', 'File CSV berhasil dibuat!', 'success');
+                Swal.fire('Selesai', 'File CSV (3 Mode) berhasil dibuat!', 'success');
             }
 
             function generateKMLClient(data, projectId) {
@@ -2844,6 +3362,7 @@ foreach ($filter_keys as $key) {
                     if (b) b.textContent = '100%';
                     setTimeout(() => { 
                         Swal.close(); 
+                        renderRecapBar(res.recap);
                         renderTable(res.data); 
                         renderPagination(res.pagination); 
                     }, 200);
@@ -2857,6 +3376,46 @@ foreach ($filter_keys as $key) {
                               '</div>'
                     });
                 });
+        }
+
+        function renderRecapBar(recap) {
+            const bar = document.getElementById('geotagsRecapBar');
+            const sumEl = document.getElementById('recapSummaryBadges');
+            const locEl = document.getElementById('recapLocationChips');
+            if (!bar || !sumEl || !locEl) return;
+            if (!recap) { bar.style.display = 'none'; return; }
+
+            bar.style.display = 'block';
+            const fmt = (n) => Number(n || 0).toLocaleString('id-ID');
+            sumEl.innerHTML = ''
+                + '<span style="background:#0f172a; color:#fff; padding:4px 10px; border-radius:8px; font-size:12.5px; font-weight:700;"><i class="fas fa-database"></i> Terfilter: ' + fmt(recap.total) + ' data</span>'
+                + '<span style="background:#dcfce7; color:#166534; border:1px solid #86efac; padding:4px 10px; border-radius:8px; font-size:12px; font-weight:700;">Hidup: ' + fmt(recap.hidup) + ' (' + recap.pct_hidup + '%)</span>'
+                + '<span style="background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:4px 10px; border-radius:8px; font-size:12px; font-weight:700;">Merana: ' + fmt(recap.merana) + ' (' + recap.pct_merana + '%)</span>'
+                + '<span style="background:#fee2e2; color:#991b1b; border:1px solid #fca5a5; padding:4px 10px; border-radius:8px; font-size:12px; font-weight:700;">Mati: ' + fmt(recap.mati) + ' (' + recap.pct_mati + '%)</span>';
+
+            const locs = Array.isArray(recap.locations) ? recap.locations : [];
+            if (locs.length === 0) {
+                locEl.innerHTML = '<span style="font-size:12px; color:#64748b;">Tidak ada rincian lokasi.</span>';
+                return;
+            }
+            const topLocs = locs.slice(0, 12);
+            const esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+            let html = '<span style="font-size:11.5px; font-weight:700; color:#475569; align-self:center; margin-right:4px;"><i class="fas fa-map-pin"></i> Per Lokasi (' + locs.length + '):</span>';
+            topLocs.forEach(l => {
+                html += '<button type="button" onclick="quickFilterLocation(' + JSON.stringify(l.location) + ')" style="border:1px solid #cbd5e1; background:#f8fafc; color:#1e293b; border-radius:14px; padding:3px 9px; font-size:11.5px; cursor:pointer;" title="Hidup: ' + l.hidup + ' | Merana: ' + l.merana + ' | Mati: ' + l.mati + '">'
+                    + esc(l.location) + ' <b>(' + fmt(l.total) + ')</b></button>';
+            });
+            if (locs.length > 12) {
+                html += '<span style="font-size:11.5px; color:#64748b; align-self:center;">+' + (locs.length - 12) + ' lokasi lainnya</span>';
+            }
+            locEl.innerHTML = html;
+        }
+
+        function quickFilterLocation(locName) {
+            const sel = document.querySelector('#filterForm select[name="locationName"]');
+            if (!sel) return;
+            sel.value = (sel.value === locName) ? 'all' : locName;
+            loadGeotagsData(1);
         }
 
         function renderTable(rows) {
@@ -2885,12 +3444,17 @@ foreach ($filter_keys as $key) {
                     ? `<button type="button" onclick="printQrForGeotag(${qrVal})" class="btn" style="background:#e8f5e9;color:#2E7D32;border:1px solid #a5d6a7;padding:4px 8px;font-size:12px;border-radius:6px;cursor:pointer;white-space:nowrap;font-weight:600;" title="Klik untuk Cetak Ulang QR #${qrVal}"><i class="fas fa-qrcode"></i> #${qrVal} <i class="fas fa-print" style="margin-left:4px;font-size:10px;opacity:0.8;"></i></button>`
                     : `<button type="button" onclick="printQrForGeotag(${qrTarget})" class="btn" style="background:#f5f5f5;color:#78909c;border:1px dashed #b0bec5;padding:3px 7px;font-size:11px;border-radius:6px;cursor:pointer;white-space:nowrap;" title="Belum ber-QR. Klik untuk Buat & Cetak QR"><i class="fas fa-qrcode"></i> + Buat QR</button>`;
 
-                // Badge Tipe Entri (Tanam Awal vs Monitoring PUP)
+                // Badge 3 Mode (Penanaman, Pemantauan, Penilaian) + Nomor Plot
+                const mode = r.activityMode || (r.source_table === 'monitoring' ? 'pemantauan' : 'penanaman');
+                const plotHtml = r.plotNumber ? `<div style="margin-top:3px;font-size:11px;font-weight:700;color:#0F172A;"><i class="fas fa-th-large" style="color:#0284C7;"></i> Plot ${r.plotNumber}</div>` : '';
+                const subHtml = r.subType ? `<div style="font-size:10.5px;color:#475569;">${r.subType}${r.countQty != null ? ' (' + r.countQty + ')' : ''}</div>` : '';
                 let typeBadge = '';
-                if (r.source_table === 'monitoring') {
-                    typeBadge = `<span style="background:#f3e5f5;color:#6a1b9a;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #e1bee7;white-space:nowrap;" title="Data Monitoring Berkala (PUP)"><i class="fas fa-history"></i> Monitoring</span>`;
+                if (mode === 'pemantauan' || r.source_table === 'monitoring') {
+                    typeBadge = `<span style="background:#f3e5f5;color:#6a1b9a;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #e1bee7;white-space:nowrap;"><i class="fas fa-clipboard-check"></i> Pemantauan</span>${plotHtml}${subHtml}`;
+                } else if (mode === 'penilaian') {
+                    typeBadge = `<span style="background:#fef3c7;color:#b45309;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #fcd34d;white-space:nowrap;"><i class="fas fa-award"></i> Penilaian</span>${plotHtml}${subHtml}`;
                 } else {
-                    typeBadge = `<span style="background:#e8f5e9;color:#2e7d32;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #c8e6c9;white-space:nowrap;" title="Data Penanaman Awal"><i class="fas fa-seedling"></i> Tanam Awal</span>`;
+                    typeBadge = `<span style="background:#e8f5e9;color:#2e7d32;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #c8e6c9;white-space:nowrap;"><i class="fas fa-seedling"></i> Penanaman</span>${plotHtml}`;
                 }
 
                 // ID Tampilan
@@ -2927,6 +3491,30 @@ foreach ($filter_keys as $key) {
                     </tr>
                 `);
             });
+        }
+
+        function switchAdminModeTab(modeVal) {
+            const sel = document.getElementById('entryTypeFilter');
+            if (sel) sel.value = modeVal;
+            syncModeTabsAndLoad(modeVal);
+        }
+
+        function syncModeTabsAndLoad(modeVal) {
+            const styles = {
+                all: { active: ['#1E293B', '#fff'], idle: ['#fff', '#334155'] },
+                penanaman: { active: ['#2E7D32', '#fff'], idle: ['#E8F5E9', '#2E7D32'] },
+                pemantauan: { active: ['#6A1B9A', '#fff'], idle: ['#F3E5F5', '#6A1B9A'] },
+                penilaian: { active: ['#D97706', '#fff'], idle: ['#FEF3C7', '#B45309'] }
+            };
+            document.querySelectorAll('.mode-tab-btn').forEach(btn => {
+                const m = btn.getAttribute('data-mode');
+                const pair = (m === modeVal) ? styles[m].active : styles[m].idle;
+                btn.style.background = pair[0];
+                btn.style.color = pair[1];
+            });
+            if (typeof loadGeotagsData === 'function') {
+                loadGeotagsData(1);
+            }
         }
 
         function renderPagination(pg) {
@@ -3134,6 +3722,49 @@ foreach ($filter_keys as $key) {
                 return;
             }
 
+            if (actionType == 'export_selected_projects') {
+                var checkedProj = document.querySelectorAll('input[name="selected_ids[]"]:checked');
+                if (checkedProj.length === 0) { Swal.fire('Pilih minimal 1 project'); return; }
+                injectFiltersToForm('bulkForm');
+                document.getElementById('realBulkBtn').click();
+                return;
+            }
+
+            if (actionType == 'copy_share_projects') {
+                var checkedBoxes = document.querySelectorAll('input[name="selected_ids[]"]:checked');
+                if (checkedBoxes.length === 0) { Swal.fire('Pilih minimal 1 project'); return; }
+                var lines = ['*Daftar Project SeedLoc (' + checkedBoxes.length + ' Project)*', ''];
+                checkedBoxes.forEach(function(cb, idx) {
+                    var tr = cb.closest('tr');
+                    if (!tr) return;
+                    var tds = tr.querySelectorAll('td');
+                    var pid = (tds[1] ? tds[1].innerText.trim() : '#' + cb.value);
+                    var grp = (tds[2] ? tds[2].innerText.trim() : '-');
+                    var act = (tds[3] ? tds[3].innerText.trim() : '-');
+                    var loc = (tds[4] ? tds[4].innerText.trim() : '-');
+                    var ofc = (tds[5] ? tds[5].innerText.trim() : '-');
+                    lines.push((idx + 1) + '. *' + pid + '* - ' + act + '\n   Grup: ' + grp + ' | Lokasi: ' + loc + ' | Petugas: ' + ofc);
+                });
+                var shareText = lines.join('\n');
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(shareText).catch(function(){});
+                }
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Siap Dibagikan!',
+                    html: '<div style="text-align:left; font-size:12.5px; max-height:220px; overflow-y:auto; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; white-space:pre-wrap;">' + shareText.replace(/</g, '&lt;') + '</div><div style="margin-top:8px; font-size:12px; color:#16a34a;">Teks sudah disalin ke clipboard.</div>',
+                    showCancelButton: true,
+                    confirmButtonText: '<i class="fab fa-whatsapp"></i> Share ke WhatsApp',
+                    confirmButtonColor: '#16a34a',
+                    cancelButtonText: 'Tutup'
+                }).then(function(res) {
+                    if (res.isConfirmed) {
+                        window.open('https://wa.me/?text=' + encodeURIComponent(shareText), '_blank');
+                    }
+                });
+                return;
+            }
+
             Swal.fire({ title: 'Proses Massal?', icon: 'warning', showCancelButton: true }).then(r => {
                 if (r.isConfirmed) {
                     injectFiltersToForm('bulkForm'); document.getElementById('realBulkBtn').click();
@@ -3164,10 +3795,16 @@ foreach ($filter_keys as $key) {
             var photoUrl = data.photoPath ? (data.photoPath.startsWith('http') ? data.photoPath : '<?= $photo_base_url ?>' + data.photoPath) : '';
             var badgeStyle = (data.condition === 'Hidup' || data.condition === 'Baik') ? 'background:#e8f5e9;color:#2E7D32;' : ((data.condition === 'Merana') ? 'background:#fff3cd;color:#856404;' : 'background:#ffebee;color:#c62828;');
 
-            var isMonitoring = (data.source_table === 'monitoring' || data.entry_type === 'Monitoring');
-            var entryBadge = isMonitoring
-                ? '<span style="background:#f3e5f5;color:#6a1b9a;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold;border:1px solid #e1bee7;"><i class="fas fa-history"></i> Monitoring Berkala (PUP)</span>'
-                : '<span style="background:#e8f5e9;color:#2e7d32;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold;border:1px solid #c8e6c9;"><i class="fas fa-seedling"></i> Penanaman Awal</span>';
+            var isMonitoring = (data.source_table === 'monitoring' || data.activityMode === 'pemantauan' || data.entry_type === 'Monitoring' || data.entry_type === 'Pemantauan');
+            var isPenilaian = (data.activityMode === 'penilaian' || data.entry_type === 'Penilaian');
+            var entryBadge = isPenilaian
+                ? '<span style="background:#fef3c7;color:#b45309;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold;border:1px solid #fcd34d;"><i class="fas fa-award"></i> Mode 3: Penilaian</span>'
+                : (isMonitoring
+                    ? '<span style="background:#f3e5f5;color:#6a1b9a;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold;border:1px solid #e1bee7;"><i class="fas fa-clipboard-check"></i> Mode 2: Pemantauan</span>'
+                    : '<span style="background:#e8f5e9;color:#2e7d32;padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold;border:1px solid #c8e6c9;"><i class="fas fa-seedling"></i> Mode 1: Penanaman</span>');
+            var plotRowHtml = (data.plotNumber && String(data.plotNumber).trim() !== '')
+                ? `<tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-th-large" style="width:20px; text-align:center; color:#0284C7;"></i> Nomor Plot</b></td><td style="padding:10px 0;"><b>Plot ${data.plotNumber}</b>${data.subType ? ' &bull; ' + data.subType : ''}${data.countQty != null ? ' (' + data.countQty + ')' : ''}</td></tr>`
+                : (data.subType ? `<tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-list-ul" style="width:20px; text-align:center; color:#0284C7;"></i> Sub-Tipe / Fase</b></td><td style="padding:10px 0;">${data.subType}${data.countQty != null ? ' (' + data.countQty + ')' : ''}</td></tr>` : '');
 
             var qrTargetId = data.qrId || data.effectiveQrId || data.geotag_id || data.id;
             var qrText = qrTargetId 
@@ -3190,6 +3827,7 @@ foreach ($filter_keys as $key) {
                     <table style="width:100%; border-collapse: collapse; font-size:14px;">
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; width:35%; color:#555;"><b><i class="fas fa-tag" style="width:20px; text-align:center;"></i> Tipe Entri</b></td><td style="padding:10px 0;">${entryBadge}</td></tr>
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-hashtag" style="width:20px; text-align:center;"></i> ID Entri</b></td><td style="padding:10px 0;"><b>${displayId}</b></td></tr>
+                        ${plotRowHtml}
                         ${parentGeotagRow}
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-qrcode" style="width:20px; text-align:center; color:#8e44ad;"></i> QR Code</b></td><td style="padding:10px 0;">${qrText}</td></tr>
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-leaf" style="width:20px; text-align:center; color:#2E7D32;"></i> Jenis</b></td><td style="padding:10px 0; font-weight:bold; font-size:15px;">${data.itemType}</td></tr>

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
+import '../database/database_helper.dart';
+import 'sync_service.dart';
 
 class UpdateService {
   static const MethodChannel _channel = MethodChannel('com.tngc.seedloc/app_updater');
@@ -270,7 +272,14 @@ class UpdateService {
     final int fileSize = info['fileSize'] ?? 0;
     final String releasedAt = (info['releasedAt'] ?? '').toString();
 
+    int unsyncedCount = 0;
+    try {
+      unsyncedCount = (await DatabaseHelper().getUnsyncedGeotags()).length;
+    } catch (_) {}
+    if (!context.mounted) return;
+
     bool isDownloading = false;
+    bool isSyncingBeforeUpdate = false;
     double progress = 0.0;
     String statusText = '';
     String? downloadedFilePath;
@@ -284,6 +293,48 @@ class UpdateService {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             Future<void> startDownloadAndInstall() async {
+              // 0. CEK & AMANKAN DATA BELUM SYNC SEBELUM UPDATE
+              try {
+                final unsyncedList = await DatabaseHelper().getUnsyncedGeotags();
+                if (unsyncedList.isNotEmpty) {
+                  setDialogState(() {
+                    isSyncingBeforeUpdate = true;
+                    unsyncedCount = unsyncedList.length;
+                    statusText = 'Mengamankan ${unsyncedList.length} data lapangan ke server sebelum update...';
+                  });
+                  await SyncService().syncGeotags(
+                    onProgress: (done, total, status) {
+                      if (!dialogCtx.mounted) return;
+                      setDialogState(() {
+                        progress = total > 0 ? done / total : 0.0;
+                        statusText = 'Sync data ($done/$total): $status';
+                      });
+                    },
+                  );
+                  final remaining = await DatabaseHelper().getUnsyncedGeotags();
+                  if (remaining.isNotEmpty) {
+                    setDialogState(() {
+                      isSyncingBeforeUpdate = false;
+                      unsyncedCount = remaining.length;
+                      progress = 0.0;
+                      statusText = 'Gagal mengamankan ${remaining.length} data ke server. Cek internet lalu tekan "Update Sekarang" lagi.';
+                    });
+                    return;
+                  }
+                  setDialogState(() {
+                    isSyncingBeforeUpdate = false;
+                    unsyncedCount = 0;
+                    progress = 0.0;
+                  });
+                }
+              } catch (e) {
+                setDialogState(() {
+                  isSyncingBeforeUpdate = false;
+                  statusText = 'Gagal memeriksa/sinkron data sebelum update: $e';
+                });
+                return;
+              }
+
               // Jika sudah terunduh (misal setelah memberikan izin install unknown apps), langsung install
               if (downloadedFilePath != null && File(downloadedFilePath!).existsSync()) {
                 try {
@@ -527,9 +578,33 @@ class UpdateService {
                           style: const TextStyle(fontSize: 12.5, color: Color(0xFF334155), height: 1.4),
                         ),
                       ),
-                      if (isDownloading || statusText.isNotEmpty) ...[
+                      if (unsyncedCount > 0) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFFCD34D)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.warning_amber_rounded, color: Color(0xFFB45309), size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Ada $unsyncedCount data lapangan belum sync. Sistem akan otomatis mengamankan data ke server sebelum mengunduh update.',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (isDownloading || isSyncingBeforeUpdate || statusText.isNotEmpty) ...[
                         const SizedBox(height: 14),
-                        if (isDownloading)
+                        if (isDownloading || isSyncingBeforeUpdate)
                           ClipRRect(
                             borderRadius: BorderRadius.circular(6),
                             child: LinearProgressIndicator(
@@ -556,7 +631,7 @@ class UpdateService {
                 ),
                 actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 actions: [
-                  if (!forceUpdate && !isDownloading)
+                  if (!forceUpdate && !isDownloading && !isSyncingBeforeUpdate)
                     TextButton(
                       onPressed: () => Navigator.of(dialogCtx).pop(),
                       child: const Text('Nanti Saja', style: TextStyle(color: Color(0xFF64748B))),
@@ -569,7 +644,7 @@ class UpdateService {
                       child: const Text('Batal', style: TextStyle(color: Colors.red)),
                     ),
                   ElevatedButton.icon(
-                    onPressed: isDownloading ? null : startDownloadAndInstall,
+                    onPressed: (isDownloading || isSyncingBeforeUpdate) ? null : startDownloadAndInstall,
                     icon: Icon(
                       needPermissionRetry || downloadedFilePath != null
                           ? Icons.install_mobile_rounded

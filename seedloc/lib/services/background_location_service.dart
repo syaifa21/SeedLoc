@@ -123,14 +123,12 @@ class BackgroundLocationService {
     double totalWeight = 0;
     double weightedLat = 0;
     double weightedLng = 0;
-    double totalAccuracy = 0;
 
     for (var pos in positions) {
       double weight = 1.0 / (pos.accuracy * pos.accuracy);
       totalWeight += weight;
       weightedLat += pos.latitude * weight;
       weightedLng += pos.longitude * weight;
-      totalAccuracy += pos.accuracy;
     }
 
     double avgLat = weightedLat / totalWeight;
