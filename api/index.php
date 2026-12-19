@@ -237,6 +237,27 @@ function compressAndResizeImage($source, $destination, $quality, $maxWidth)
     return true;
 }
 
+function ensureActivityModeColumns(PDO $conn)
+{
+    try {
+        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'activityMode'")->rowCount() === 0) {
+            $conn->exec("ALTER TABLE geotags ADD COLUMN activityMode varchar(32) NOT NULL DEFAULT 'penanaman'");
+        }
+        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'plotNumber'")->rowCount() === 0) {
+            $conn->exec("ALTER TABLE geotags ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''");
+        }
+        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'subType'")->rowCount() === 0) {
+            $conn->exec("ALTER TABLE geotags ADD COLUMN subType varchar(64) NOT NULL DEFAULT ''");
+        }
+        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'countQty'")->rowCount() === 0) {
+            $conn->exec("ALTER TABLE geotags ADD COLUMN countQty int(11) DEFAULT NULL");
+        }
+        if ($conn->query("SHOW COLUMNS FROM monitoring_logs LIKE 'plotNumber'")->rowCount() === 0) {
+            $conn->exec("ALTER TABLE monitoring_logs ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''");
+        }
+    } catch (Throwable $e) {}
+}
+
 // --- 2b. SIMPAN GEOTAG (manual / QR) ---
 // Mengembalikan ['ok'=>true,'id'=>..,'mode'=>insert|fill|monitoring|duplicate] atau ['ok'=>false,'code','message','http'].
 function apiSaveGeotag(PDO $conn, array $g)
@@ -246,6 +267,11 @@ function apiSaveGeotag(PDO $conn, array $g)
     $height = isset($g['heightCm']) && $g['heightCm'] !== '' ? (float) $g['heightCm'] : null;
     $diameter = isset($g['diameterCm']) && $g['diameterCm'] !== '' ? (float) $g['diameterCm'] : null;
     $officer = mb_substr(trim((string) ($g['officerName'] ?? '')), 0, 100);
+    $rawMode = strtolower(trim((string) ($g['activityMode'] ?? 'penanaman')));
+    $activityMode = in_array($rawMode, ['penanaman', 'pemantauan', 'penilaian'], true) ? $rawMode : 'penanaman';
+    $plotNumber = mb_substr(trim((string) ($g['plotNumber'] ?? '')), 0, 64);
+    $subType = mb_substr(trim((string) ($g['subType'] ?? '')), 0, 64);
+    $countQty = isset($g['countQty']) && $g['countQty'] !== '' && $g['countQty'] !== null ? (int) $g['countQty'] : null;
 
     // Isi otomatis Lokasi Penanaman & Nama Petugas berdasarkan setting Admin pada Project ID (jika lokasi belum dipilih di lapangan)
     try {
@@ -265,8 +291,8 @@ function apiSaveGeotag(PDO $conn, array $g)
         }
     } catch (Exception $e) {}
 
-    $vals = [$g['projectId'], $g['latitude'], $g['longitude'], $g['locationName'] ?? '', $timestamp, $g['itemType'], $g['condition'], $g['details'] ?? '', $g['photoPath'] ?? '', $deviceId, $height, $diameter, $officer];
-    $insertSql = "INSERT INTO geotags (projectId, latitude, longitude, locationName, timestamp, itemType, `condition`, details, photoPath, isSynced, deviceId, heightCm, diameterCm, officerName) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?)";
+    $vals = [$g['projectId'], $g['latitude'], $g['longitude'], $g['locationName'] ?? '', $timestamp, $g['itemType'], $g['condition'], $g['details'] ?? '', $g['photoPath'] ?? '', $deviceId, $height, $diameter, $officer, $activityMode, $plotNumber, $subType, $countQty];
+    $insertSql = "INSERT INTO geotags (projectId, latitude, longitude, locationName, timestamp, itemType, `condition`, details, photoPath, isSynced, deviceId, heightCm, diameterCm, officerName, activityMode, plotNumber, subType, countQty) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)";
 
     // Ganti nama file foto agar rapi (hanya untuk file lokal di server)
     $renamePhoto = function ($oldPath, $loc, $type, $time, $id) {
@@ -363,8 +389,8 @@ function apiSaveGeotag(PDO $conn, array $g)
     if ($row['deviceId'] === $deviceId && $row['timestamp'] === $timestamp)
         return ['ok' => true, 'id' => $geotagId, 'mode' => 'duplicate'];
 
-    $conn->prepare("INSERT IGNORE INTO monitoring_logs (qrId, geotagId, projectId, latitude, longitude, timestamp, `condition`, details, photoPath, deviceId, heightCm, diameterCm, officerName) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        ->execute([$serverId, $geotagId, $g['projectId'], $g['latitude'], $g['longitude'], $timestamp, $g['condition'], $g['details'] ?? '', $g['photoPath'] ?? '', $deviceId, $height, $diameter, $officer]);
+    $conn->prepare("INSERT IGNORE INTO monitoring_logs (qrId, geotagId, projectId, latitude, longitude, timestamp, `condition`, details, photoPath, deviceId, heightCm, diameterCm, officerName, plotNumber) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        ->execute([$serverId, $geotagId, $g['projectId'], $g['latitude'], $g['longitude'], $timestamp, $g['condition'], $g['details'] ?? '', $g['photoPath'] ?? '', $deviceId, $height, $diameter, $officer, $plotNumber]);
     $logId = (int) $conn->lastInsertId();
     if ($logId > 0) {
         // Kondisi terbaru bibit ikut diperbarui; data awal (lokasi/jenis/foto) tidak diubah
@@ -382,6 +408,7 @@ try {
     $db = new Database();
     $conn = $db->getConnection();
     qr_ensure_measure_columns($conn);
+    ensureActivityModeColumns($conn);
 } catch (Exception $e) {
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'DB Error']);
@@ -514,7 +541,7 @@ switch ($path) {
                 echo json_encode(['success' => false, 'message' => 'projectId wajib diisi']);
                 break;
             }
-            $stmt = $conn->prepare("SELECT m.qrId, m.timestamp, m.`condition`, m.details, m.heightCm, m.diameterCm, m.officerName, m.deviceId
+            $stmt = $conn->prepare("SELECT m.qrId, m.timestamp, m.`condition`, m.details, m.heightCm, m.diameterCm, m.officerName, m.deviceId, m.plotNumber
                                     FROM monitoring_logs m
                                     LEFT JOIN qr_blanks qb ON qb.id = m.qrId
                                     LEFT JOIN projects p ON p.projectId = m.projectId

@@ -2,6 +2,7 @@
 // qr_status.php - Status QR Blanko & Riwayat Pemantauan Plot Ukur Permanen (PUP)
 require_once 'config.php';
 require_once 'functions.php';
+require_once 'admin_shell.php';
 require_auth();
 
 if (!function_exists('qr_ensure_schema')) {
@@ -1197,26 +1198,19 @@ unset($_SESSION['swal_success'], $_SESSION['swal_error']);
             .control-row { flex-direction: column; align-items: stretch; }
             .search-box { width: 100%; min-width: 0; }
         }
+        <?= admin_shell_styles() ?>
+        .main-wrapper { max-width: 100% !important; width: 100%; margin: 0 !important; padding: 0 !important; }
     </style>
 </head>
 <body>
-
-    <!-- Header Navigation -->
-    <header class="header-bar">
-        <div class="header-container">
-            <div class="brand-area">
-                <div class="brand-logo">
-                    <i class="fas fa-qrcode"></i>
-                </div>
-                <div>
-                    <h1 class="brand-title">QR &amp; Pemantauan Plot Ukur Permanen</h1>
-                    <p class="brand-sub">Sistem Manajemen Blanko QR &amp; Rekam Jejak Pertumbuhan (Timeseries)</p>
-                </div>
+    <?php admin_shell_sidebar('qr_status'); ?>
+    <main class="main">
+        <div class="seedloc-page-header">
+            <div>
+                <h2><i class="fas fa-qrcode" style="color:#2E7D32;"></i> QR &amp; Pemantauan Plot Ukur Permanen</h2>
+                <small>Sistem Manajemen Blanko QR &amp; Rekam Jejak Pertumbuhan (Timeseries)</small>
             </div>
-            <div class="header-actions">
-                <a href="index.php" class="btn btn-outline">
-                    <i class="fas fa-arrow-left"></i> Dashboard Utama
-                </a>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
                 <a href="duplicates.php" class="btn btn-outline">
                     <i class="fas fa-clone"></i> Cek Duplikat
                 </a>
@@ -1225,7 +1219,6 @@ unset($_SESSION['swal_success'], $_SESSION['swal_error']);
                 </button>
             </div>
         </div>
-    </header>
 
     <div class="main-wrapper">
 
@@ -2285,7 +2278,7 @@ unset($_SESSION['swal_success'], $_SESSION['swal_error']);
             const W = 640, H = 220, L = 44, R = 16, T = 18, B = 34;
             const series = [
                 { key: 'h', label: 'Tinggi (cm)', color: '#2E7D32' },
-                { key: 'd', label: 'Diameter (cm)', color: '#1976D2' }
+                { key: 'd', label: 'Diameter (mm)', color: '#1976D2' }
             ];
             const valid = points.filter(p => p.t && (p.h != null || p.d != null));
             if (valid.length < 2) {
@@ -2417,7 +2410,7 @@ unset($_SESSION['swal_success'], $_SESSION['swal_error']);
                         const hTxt = fmtNum(log.heightCm), dTxt = fmtNum(log.diameterCm);
                         if (hTxt || dTxt) {
                             html += '<div style="font-size:13px;font-weight:600;color:var(--accent-teal);margin:4px 0;"><i class="fas fa-ruler-vertical"></i> ' +
-                                [hTxt ? 'Tinggi ' + hTxt + ' cm' : '', dTxt ? 'Diameter ' + dTxt + ' cm' : ''].filter(Boolean).join(' &bull; ') + '</div>';
+                                [hTxt ? 'Tinggi ' + hTxt + ' cm' : '', dTxt ? 'Diameter ' + dTxt + ' mm' : ''].filter(Boolean).join(' &bull; ') + '</div>';
                         }
 
                         if (log.details && log.details.trim() !== '') {
@@ -2476,6 +2469,7 @@ unset($_SESSION['swal_success'], $_SESSION['swal_error']);
             });
         </script>
     <?php endif; ?>
+    </main>
 
 </body>
 </html>

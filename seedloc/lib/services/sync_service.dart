@@ -191,6 +191,10 @@ class SyncService {
               heightCm: geotag.heightCm,
               diameterCm: geotag.diameterCm,
               officerName: geotag.officerName,
+              activityMode: geotag.activityMode,
+              plotNumber: geotag.plotNumber,
+              subType: geotag.subType,
+              countQty: geotag.countQty,
             ));
             try {
               await File(geotag.photoPath).delete();
@@ -226,6 +230,10 @@ class SyncService {
           heightCm: geotag.heightCm,
           diameterCm: geotag.diameterCm,
           officerName: geotag.officerName,
+          activityMode: geotag.activityMode,
+          plotNumber: geotag.plotNumber,
+          subType: geotag.subType,
+          countQty: geotag.countQty,
         );
 
         bool dataSynced = false;
@@ -342,6 +350,10 @@ class SyncService {
         if (geotag.heightCm != null) 'heightCm': geotag.heightCm,
         if (geotag.diameterCm != null) 'diameterCm': geotag.diameterCm,
         'officerName': geotag.officerName,
+        'activityMode': geotag.activityMode,
+        if (geotag.plotNumber.isNotEmpty) 'plotNumber': geotag.plotNumber,
+        if (geotag.subType.isNotEmpty) 'subType': geotag.subType,
+        if (geotag.countQty != null) 'countQty': geotag.countQty,
       },
     );
 
@@ -409,6 +421,12 @@ class SyncService {
             heightCm: double.tryParse(item['heightCm']?.toString() ?? ''),
             diameterCm: double.tryParse(item['diameterCm']?.toString() ?? ''),
             officerName: item['officerName']?.toString() ?? '',
+            activityMode: (item['activityMode']?.toString() ?? 'penanaman').isNotEmpty
+                ? item['activityMode'].toString()
+                : 'penanaman',
+            plotNumber: item['plotNumber']?.toString() ?? '',
+            subType: item['subType']?.toString() ?? '',
+            countQty: item['countQty'] != null ? int.tryParse(item['countQty'].toString()) : null,
           );
 
           await dbHelper.upsertDownloadedGeotag(geotag);

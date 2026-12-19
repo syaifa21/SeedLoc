@@ -145,7 +145,7 @@ function dup_log_items(PDO $pdo, array $ids, $photoBase)
         }
         $size = [];
         if ($r['heightCm'] !== null) $size[] = 'T ' . (float) $r['heightCm'] . ' cm';
-        if ($r['diameterCm'] !== null) $size[] = 'D ' . (float) $r['diameterCm'] . ' cm';
+        if ($r['diameterCm'] !== null) $size[] = 'D ' . (float) $r['diameterCm'] . ' mm';
         $items[] = [
             'kind' => 'm', 'id' => (string) $r['id'],
             'title' => 'Monitoring M-' . $r['id'] . ' (QR #' . $r['qrId'] . ')',

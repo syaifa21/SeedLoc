@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../database/database_helper.dart';
-import '../services/metadata_service.dart';
 import 'field_data_screen.dart';
 
 class QRScannerScreen extends StatefulWidget {
@@ -34,9 +33,8 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
           if (data.containsKey('serverId')) {
             int serverId = int.parse(data['serverId'].toString());
             int qrProjectId = int.tryParse(data['projectId']?.toString() ?? '0') ?? 0;
-            int qrGroupId = int.tryParse(data['groupId']?.toString() ?? '0') ?? 0;
 
-            // Gunakan Project ID yang sedang aktif di HP petugas (agar QR sifatnya global lintas lokasi/project dalam Group Project yang sama)
+            // QR bersifat general: gunakan Project ID aktif di HP petugas (bebas project & bebas group)
             int targetProjectId = widget.activeProjectId ?? 0;
             if (targetProjectId <= 0) {
               try {
@@ -54,25 +52,17 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
               return;
             }
 
-            // Validasi ikatan Group Project: QR hanya boleh dipakai pada Project dalam Group Project yang sama
-            if (qrGroupId > 0) {
-              int activeGroupId = await MetadataService.getProjectGroupId(targetProjectId);
-              if (activeGroupId <= 0) {
-                await MetadataService.fetchAndSaveMetadata(projectId: targetProjectId);
-                activeGroupId = await MetadataService.getProjectGroupId(targetProjectId);
-              }
-              if (activeGroupId > 0 && activeGroupId != qrGroupId) {
-                final activeGroupName = await MetadataService.getProjectGroupName(targetProjectId);
-                _showError(
-                  'QR ini terikat pada Group Project #$qrGroupId, tidak sesuai dengan Project #$targetProjectId (${activeGroupName.isNotEmpty ? activeGroupName : "Group #$activeGroupId"}).',
-                );
-                return;
-              }
-            }
-
             cameraController.stop();
 
             if (!mounted) return;
+            final selectedMode = await _pickModeForQr(serverId, targetProjectId);
+            if (!mounted) return;
+            if (selectedMode == null) {
+              cameraController.start();
+              setState(() => _isProcessing = false);
+              return;
+            }
+
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
@@ -80,6 +70,7 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
                   projectId: targetProjectId,
                   serverId: serverId,
                   qrToken: data['t']?.toString(),
+                  initialMode: selectedMode,
                 ),
               ),
             );
@@ -91,6 +82,122 @@ class _QRScannerScreenState extends State<QRScannerScreen> {
         }
       }
     }
+  }
+
+  Future<String?> _pickModeForQr(int serverId, int projectId) {
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Text(
+                  'QR #$serverId Terdeteksi',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF111827)),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Project aktif: #$projectId • Pilih mode kegiatan untuk QR ini:',
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 16),
+                _buildQrModeTile(
+                  sheetCtx,
+                  mode: 'penanaman',
+                  icon: Icons.park_rounded,
+                  bg: const Color(0xFFE8F5E9),
+                  color: const Color(0xFF2E7D32),
+                  title: '1. Mode Penanaman',
+                  subtitle: 'Input bibit baru atau registrasi awal pada QR',
+                ),
+                const SizedBox(height: 10),
+                _buildQrModeTile(
+                  sheetCtx,
+                  mode: 'pemantauan',
+                  icon: Icons.fact_check_rounded,
+                  bg: const Color(0xFFE0F2F1),
+                  color: const Color(0xFF00695C),
+                  title: '2. Mode Pemantauan',
+                  subtitle: 'Monitoring pertumbuhan / sampling plot berkala',
+                ),
+                const SizedBox(height: 10),
+                _buildQrModeTile(
+                  sheetCtx,
+                  mode: 'penilaian',
+                  icon: Icons.verified_rounded,
+                  bg: const Color(0xFFFEF3C7),
+                  color: const Color(0xFFD97706),
+                  title: '3. Mode Penilaian',
+                  subtitle: 'Input data evaluasi & penilaian pemulihan ekosistem',
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildQrModeTile(
+    BuildContext sheetCtx, {
+    required String mode,
+    required IconData icon,
+    required Color bg,
+    required Color color,
+    required String title,
+    required String subtitle,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => Navigator.pop(sheetCtx, mode),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey.shade200),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: Colors.grey.shade400),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showError(String message) {

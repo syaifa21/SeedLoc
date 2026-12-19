@@ -99,11 +99,52 @@ function fetch_latest_project($conn)
     }
 }
 
-function build_filter_query($search, $condition, $start, $end, $groupId = 'all')
+function ensure_public_3mode_columns($conn)
+{
+    static $hasCols = null;
+    if ($hasCols !== null) return $hasCols;
+    try {
+        $existing = [];
+        $st = $conn->query("SHOW COLUMNS FROM geotags");
+        while ($row = $st->fetch(PDO::FETCH_ASSOC)) {
+            $existing[strtolower($row['Field'])] = true;
+        }
+        $adds = [];
+        if (empty($existing['activitymode'])) $adds[] = "ADD COLUMN activityMode varchar(32) NOT NULL DEFAULT 'penanaman'";
+        if (empty($existing['plotnumber']))   $adds[] = "ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''";
+        if (empty($existing['subtype']))      $adds[] = "ADD COLUMN subType varchar(64) NOT NULL DEFAULT ''";
+        if (empty($existing['countqty']))     $adds[] = "ADD COLUMN countQty int(11) DEFAULT NULL";
+        if (!empty($adds)) {
+            $sqlAlter = "ALTER TABLE geotags " . implode(", ", $adds);
+            try {
+                $conn->exec($sqlAlter . ", ALGORITHM=INSTANT");
+            } catch (Throwable $e1) {
+                $conn->exec($sqlAlter);
+            }
+            $existing['activitymode'] = true;
+        }
+        $hasCols = !empty($existing['activitymode']);
+    } catch (Throwable $e) {
+        $hasCols = false;
+    }
+    return $hasCols;
+}
+
+function build_filter_query($search, $condition, $start, $end, $groupId = 'all', $mode = 'all', $has3ModeCols = true)
 {
     $sql = " FROM geotags";
     $where = [];
     $params = [];
+
+    // Filter Mode Kegiatan (Penanaman, Pemantauan, Penilaian)
+    if ($has3ModeCols && !empty($mode) && $mode !== 'all') {
+        if ($mode === 'penanaman') {
+            $where[] = "COALESCE(NULLIF(geotags.activityMode, ''), 'penanaman') = 'penanaman'";
+        } elseif (in_array($mode, ['pemantauan', 'penilaian'], true)) {
+            $where[] = "geotags.activityMode = ?";
+            $params[] = $mode;
+        }
+    }
 
     // Filter Berdasarkan Group Project yang Disetting Admin
     if (!empty($groupId) && $groupId !== 'all') {
@@ -113,7 +154,11 @@ function build_filter_query($search, $condition, $start, $end, $groupId = 'all')
 
     // Pencarian Multi-Kolom
     if (!empty($search)) {
-        $where[] = "(id LIKE ? OR itemType LIKE ? OR locationName LIKE ? OR details LIKE ? OR `condition` LIKE ? OR projectId LIKE ?)";
+        if ($has3ModeCols) {
+            $where[] = "(id LIKE ? OR itemType LIKE ? OR locationName LIKE ? OR details LIKE ? OR `condition` LIKE ? OR projectId LIKE ? OR plotNumber LIKE ?)";
+        } else {
+            $where[] = "(id LIKE ? OR itemType LIKE ? OR locationName LIKE ? OR details LIKE ? OR `condition` LIKE ? OR projectId LIKE ?)";
+        }
         $term = "%" . trim($search) . "%";
         $params[] = $term;
         $params[] = $term;
@@ -121,6 +166,9 @@ function build_filter_query($search, $condition, $start, $end, $groupId = 'all')
         $params[] = $term;
         $params[] = $term;
         $params[] = $term;
+        if ($has3ModeCols) {
+            $params[] = $term;
+        }
     }
 
     // Filter Kondisi
@@ -146,17 +194,23 @@ function build_filter_query($search, $condition, $start, $end, $groupId = 'all')
     return ['sql' => $sql, 'params' => $params];
 }
 
-function fetch_geotags_map($conn, $base_query, $params)
+function fetch_geotags_map($conn, $base_query, $params, $has3ModeCols = true)
 {
-    $sql = "SELECT id, latitude, longitude, itemType, locationName, `condition`, photoPath, details, timestamp, projectId " . $base_query . " ORDER BY id DESC";
+    $modeCols = $has3ModeCols
+        ? "COALESCE(NULLIF(activityMode, ''), 'penanaman') AS activityMode, COALESCE(plotNumber, '') AS plotNumber, COALESCE(subType, '') AS subType, countQty"
+        : "'penanaman' AS activityMode, '' AS plotNumber, '' AS subType, NULL AS countQty";
+    $sql = "SELECT id, latitude, longitude, itemType, locationName, `condition`, photoPath, details, timestamp, projectId, $modeCols " . $base_query . " ORDER BY id DESC";
     $stmt = $conn->prepare($sql);
     $stmt->execute($params);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-function fetch_geotags_table($conn, $base_query, $params, $limit, $offset)
+function fetch_geotags_table($conn, $base_query, $params, $limit, $offset, $has3ModeCols = true)
 {
-    $sql = "SELECT id, latitude, longitude, itemType, locationName, `condition`, photoPath, details, timestamp, projectId " . $base_query . " ORDER BY id DESC LIMIT $limit OFFSET $offset";
+    $modeCols = $has3ModeCols
+        ? "COALESCE(NULLIF(activityMode, ''), 'penanaman') AS activityMode, COALESCE(plotNumber, '') AS plotNumber, COALESCE(subType, '') AS subType, countQty"
+        : "'penanaman' AS activityMode, '' AS plotNumber, '' AS subType, NULL AS countQty";
+    $sql = "SELECT id, latitude, longitude, itemType, locationName, `condition`, photoPath, details, timestamp, projectId, $modeCols " . $base_query . " ORDER BY id DESC LIMIT $limit OFFSET $offset";
     $stmt = $conn->prepare($sql);
     $stmt->execute($params);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -191,8 +245,16 @@ $limit = 15;
 $page = isset($_GET['page']) ? max(1, (int) $_GET['page']) : 1;
 $offset = ($page - 1) * $limit;
 
+@ini_set('memory_limit', '512M');
+@set_time_limit(120);
+$has3ModeCols = ensure_public_3mode_columns($conn);
+
 $search = trim($_GET['search'] ?? '');
 $cond = $_GET['condition'] ?? 'all';
+$mode = $_GET['mode'] ?? 'all';
+if (!in_array($mode, ['all', 'penanaman', 'pemantauan', 'penilaian'], true)) {
+    $mode = 'all';
+}
 $start = $_GET['start_date'] ?? '';
 $end = $_GET['end_date'] ?? '';
 $view = $_GET['view'] ?? 'map';
@@ -232,15 +294,15 @@ $is_locked_by_admin = ($admin_public_gid !== null && $admin_public_gid !== '' &&
 $selected_group = $is_locked_by_admin ? (string) $admin_public_gid : (isset($_GET['groupId']) ? $_GET['groupId'] : (string) $default_groupId);
 $current_group_info = fetch_group_details($conn, $selected_group);
 
-// Bangun query filter dengan memperhitungkan Group Project
-$filter = build_filter_query($search, $cond, $start, $end, $selected_group);
+// Bangun query filter dengan memperhitungkan Group Project & Mode Kegiatan
+$filter = build_filter_query($search, $cond, $start, $end, $selected_group, $mode, $has3ModeCols);
 
 $total_records = count_records($conn, $filter['sql'], $filter['params']);
 $total_locations = count_distinct_locations($conn, $filter['sql'], $filter['params']);
 $total_pages = ceil($total_records / $limit) ?: 1;
 
-$geotags_map = fetch_geotags_map($conn, $filter['sql'], $filter['params']);
-$geotags_table = ($view === 'table') ? fetch_geotags_table($conn, $filter['sql'], $filter['params'], $limit, $offset) : [];
+$geotags_map = ($view !== 'table') ? fetch_geotags_map($conn, $filter['sql'], $filter['params'], $has3ModeCols) : [];
+$geotags_table = ($view === 'table') ? fetch_geotags_table($conn, $filter['sql'], $filter['params'], $limit, $offset, $has3ModeCols) : [];
 $chart_data = fetch_stats_data($conn, $filter['sql'], $filter['params']);
 $latest_project = fetch_latest_project($conn);
 
@@ -2029,6 +2091,19 @@ function build_url($params = [])
                     </div>
                 <?php endif; ?>
 
+                <!-- Filter Mode Kegiatan -->
+                <div class="filter-col">
+                    <label for="filterMode"><i class="fas fa-layer-group"></i> Mode Kegiatan</label>
+                    <div class="input-group">
+                        <select id="filterMode" name="mode" class="form-control no-icon" onchange="this.form.submit()">
+                            <option value="all" <?php echo $mode === 'all' ? 'selected' : ''; ?>>Semua Mode (3 Mode)</option>
+                            <option value="penanaman" <?php echo $mode === 'penanaman' ? 'selected' : ''; ?>>🌱 1. Penanaman</option>
+                            <option value="pemantauan" <?php echo $mode === 'pemantauan' ? 'selected' : ''; ?>>📋 2. Pemantauan</option>
+                            <option value="penilaian" <?php echo $mode === 'penilaian' ? 'selected' : ''; ?>>🏆 3. Penilaian</option>
+                        </select>
+                    </div>
+                </div>
+
                 <!-- Pencarian Cepat -->
                 <div class="filter-col col-search">
                     <label for="filterSearch"><i class="fas fa-magnifying-glass"></i> Cari Data</label>
@@ -2296,8 +2371,24 @@ function build_url($params = [])
                                         <td><b style="color:var(--primary-dark);">#<?php echo htmlspecialchars($row['id']); ?></b>
                                         </td>
                                         <td>
+                                            <?php
+                                            $rowMode = $row['activityMode'] ?? 'penanaman';
+                                            $modeBadge = $rowMode === 'pemantauan'
+                                                ? '<span style="background:#f3e5f5;color:#6a1b9a;padding:2px 7px;border-radius:8px;font-size:10.5px;font-weight:700;display:inline-block;margin-bottom:3px;">Pemantauan</span>'
+                                                : ($rowMode === 'penilaian'
+                                                    ? '<span style="background:#fef3c7;color:#b45309;padding:2px 7px;border-radius:8px;font-size:10.5px;font-weight:700;display:inline-block;margin-bottom:3px;">Penilaian</span>'
+                                                    : '<span style="background:#e8f5e9;color:#2e7d32;padding:2px 7px;border-radius:8px;font-size:10.5px;font-weight:700;display:inline-block;margin-bottom:3px;">Penanaman</span>');
+                                            echo $modeBadge;
+                                            if (!empty($row['plotNumber'])) {
+                                                echo ' <span style="background:#e0f2fe;color:#0369a1;padding:2px 7px;border-radius:8px;font-size:10.5px;font-weight:700;display:inline-block;margin-bottom:3px;">Plot ' . htmlspecialchars($row['plotNumber']) . '</span>';
+                                            }
+                                            ?>
                                             <div style="font-weight:700; color:var(--text-main);">
-                                                <?php echo htmlspecialchars($row['itemType'] ?: 'Pohon'); ?></div>
+                                                <?php echo htmlspecialchars($row['itemType'] ?: 'Pohon'); ?>
+                                                <?php if (!empty($row['subType'])): ?>
+                                                    <small style="color:#475569;font-weight:600;">(<?php echo htmlspecialchars($row['subType']); ?>)</small>
+                                                <?php endif; ?>
+                                            </div>
                                             <?php if (!empty($row['details'])): ?>
                                                 <small
                                                     style="color:var(--text-muted); display:block; max-width:240px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">

@@ -256,9 +256,7 @@ function qr_resolve(PDO $pdo, $qrId, $projectId, $token, $groupId = 0)
             return qr_fail('QR_NOT_FOUND', 'QR tidak dikenali oleh server.', 404);
         }
         $legacyGid = isset($row['groupId']) ? (int) $row['groupId'] : 0;
-        if ($legacyGid > 0 && $reqGroupId > 0 && $legacyGid !== $reqGroupId) {
-            return qr_fail('QR_GROUP_MISMATCH', "QR ini milik Group Project '" . ($row['groupName'] ?: "#$legacyGid") . "' dan tidak bisa dipakai pada grup lain.");
-        }
+        // QR bersifat general: bebas dipakai di projectId / groupId mana pun
         return [
             'ok' => true, 'legacy' => true, 'projectId' => $projectId > 0 ? $projectId : (int) $row['projectId'], 'geotagId' => $qrId,
             'groupId' => $legacyGid,
@@ -279,12 +277,7 @@ function qr_resolve(PDO $pdo, $qrId, $projectId, $token, $groupId = 0)
     $qrPid = (int) $row['projectId'];
     $qrGid = (int) ($row['resolvedGroupId'] ?? 0);
 
-    // Validasi penguncian Group Project:
-    // Selama berada di Group Project yang sama, QR bebas dipakai di lokasi mana pun & project mana pun.
-    if ($qrGid > 0 && $reqGroupId > 0 && $qrGid !== $reqGroupId) {
-        $gLabel = !empty($row['resolvedGroupName']) ? "Group Project '" . $row['resolvedGroupName'] . "'" : "Group Project #$qrGid";
-        return qr_fail('QR_GROUP_MISMATCH', "QR ini terikat pada $gLabel dan tidak bisa dipakai di Group Project lain.");
-    }
+    // QR bersifat general: bebas dipakai di lokasi mana pun, project mana pun, dan group mana pun.
 
     if (
         !qr_verify_token($qrId, $qrPid, $token, $qrGid) &&

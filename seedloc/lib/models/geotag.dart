@@ -16,6 +16,10 @@ class Geotag {
   final double? heightCm;
   final double? diameterCm;
   final String officerName;
+  final String activityMode; // 'penanaman' | 'pemantauan' | 'penilaian'
+  final String plotNumber;   // Nomor Plot sampling (terutama untuk Pemantauan & Penilaian)
+  final String subType;      // Sub-tipe: 'Tanaman'/'Regenerasi Alam'/'Satwa' atau Fase Penilaian
+  final int? countQty;       // Jumlah/frekuensi (untuk Regenerasi Alam / Satwa)
 
   Geotag({
     this.id,
@@ -35,6 +39,10 @@ class Geotag {
     this.heightCm,
     this.diameterCm,
     this.officerName = '',
+    this.activityMode = 'penanaman',
+    this.plotNumber = '',
+    this.subType = '',
+    this.countQty,
   });
 
   Map<String, dynamic> toMap() {
@@ -56,6 +64,10 @@ class Geotag {
       'heightCm': heightCm,
       'diameterCm': diameterCm,
       'officerName': officerName,
+      'activityMode': activityMode,
+      'plotNumber': plotNumber,
+      'subType': subType,
+      'countQty': countQty,
     };
   }
 
@@ -78,6 +90,12 @@ class Geotag {
       heightCm: (map['heightCm'] as num?)?.toDouble(),
       diameterCm: (map['diameterCm'] as num?)?.toDouble(),
       officerName: (map['officerName'] ?? '').toString(),
+      activityMode: (map['activityMode'] ?? 'penanaman').toString().isNotEmpty
+          ? (map['activityMode'] ?? 'penanaman').toString()
+          : 'penanaman',
+      plotNumber: (map['plotNumber'] ?? '').toString(),
+      subType: (map['subType'] ?? '').toString(),
+      countQty: (map['countQty'] as num?)?.toInt(),
     );
   }
 }

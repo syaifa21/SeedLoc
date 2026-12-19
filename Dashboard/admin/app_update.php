@@ -2,6 +2,7 @@
 // app_update.php - Manajemen Rilis & Auto-Update Aplikasi Android (OTA) dengan Chunked Upload (Bebas Limit 10MB)
 require_once 'config.php';
 require_once 'functions.php';
+require_once 'admin_shell.php';
 require_auth();
 
 @ini_set('max_execution_time', '600');
@@ -291,16 +292,22 @@ function fmtBytes($bytes) {
         .progress-wrap { display: none; margin: 14px 0; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; }
         .progress-bar-bg { width: 100%; height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 8px; }
         .progress-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2e7d32, #16a34a); transition: width 0.2s ease; }
+        <?= admin_shell_styles() ?>
+        .container { max-width: 1220px; width: 100%; margin: 0; padding: 0; }
     </style>
 </head>
 <body>
-    <div class="topbar">
-        <h1><i class="fas fa-mobile-screen-button"></i> Pusat Auto-Update Aplikasi Android (OTA)</h1>
-        <div style="display:flex; gap:10px;">
-            <a href="<?= htmlspecialchars($apiBaseUrl . 'index.php?path=app_version') ?>" target="_blank"><i class="fas fa-code"></i> Cek JSON API</a>
-            <a href="index.php"><i class="fas fa-arrow-left"></i> Kembali ke Dashboard</a>
+    <?php admin_shell_sidebar('app_update'); ?>
+    <main class="main">
+        <div class="seedloc-page-header">
+            <div>
+                <h2><i class="fas fa-mobile-screen-button" style="color:#2E7D32;"></i> Update Aplikasi Android (OTA)</h2>
+                <small>Kelola rilis APK versi baru &amp; distribusi update otomatis ke HP petugas lapangan</small>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <a href="<?= htmlspecialchars($apiBaseUrl . 'index.php?path=app_version') ?>" target="_blank" class="btn btn-outline"><i class="fas fa-code"></i> Cek JSON API</a>
+            </div>
         </div>
-    </div>
 
     <div class="container">
         <?php if ($flashMsg !== ''): ?>
@@ -649,5 +656,6 @@ function fmtBytes($bytes) {
             return false;
         }
     </script>
+    </main>
 </body>
 </html>

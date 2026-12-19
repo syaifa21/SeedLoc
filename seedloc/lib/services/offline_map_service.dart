@@ -128,12 +128,12 @@ class OfflineMapService {
     return x.clamp(0, (n - 1).toInt());
   }
 
-  /// Unduh Peta Otomatis Radius 15 km
-  /// Mencakup zoom level 12..15 untuk seluruh radius 15 km, dan zoom 16 untuk radius inti 4 km.
+  /// Unduh Peta Otomatis Radius 20 km (Google Terrain)
+  /// Mencakup zoom level 9..15 untuk seluruh radius 20 km agar zoom in/out tidak blank putih.
   static Future<Map<String, dynamic>> downloadOfflineMap({
     required double centerLat,
     required double centerLng,
-    double radiusKm = 15.0,
+    double radiusKm = 20.0,
     void Function(int done, int total, String status)? onProgress,
     bool Function()? isCancelled,
   }) async {
@@ -148,27 +148,14 @@ class OfflineMapService {
     final double minLng = centerLng - deltaLng;
     final double maxLng = centerLng + deltaLng;
 
-    // Untuk zoom 16 (detail pohon/jalur), gunakan radius 4 km di pusat area kerja agar hemat kuota
-    final double coreDeltaLat = 4.0 / 111.32;
-    final double coreDeltaLng = 4.0 / (111.32 * math.cos(centerLat * math.pi / 180.0));
-    final double coreMinLat = centerLat - coreDeltaLat;
-    final double coreMaxLat = centerLat + coreDeltaLat;
-    final double coreMinLng = centerLng - coreDeltaLng;
-    final double coreMaxLng = centerLng + coreDeltaLng;
-
-    // Kumpulkan daftar tile yang perlu diunduh
+    // Kumpulkan daftar tile yang perlu diunduh (zoom 9..15 untuk Google Terrain)
     final List<Map<String, int>> tasks = [];
 
-    for (int z = 12; z <= 16; z++) {
-      final double bMinLat = (z == 16) ? coreMinLat : minLat;
-      final double bMaxLat = (z == 16) ? coreMaxLat : maxLat;
-      final double bMinLng = (z == 16) ? coreMinLng : minLng;
-      final double bMaxLng = (z == 16) ? coreMaxLng : maxLng;
-
-      final y1 = latToTileY(bMaxLat, z);
-      final y2 = latToTileY(bMinLat, z);
-      final x1 = lonToTileX(bMinLng, z);
-      final x2 = lonToTileX(bMaxLng, z);
+    for (int z = 9; z <= 15; z++) {
+      final y1 = latToTileY(maxLat, z);
+      final y2 = latToTileY(minLat, z);
+      final x1 = lonToTileX(minLng, z);
+      final x2 = lonToTileX(maxLng, z);
 
       final minY = math.min(y1, y2);
       final maxY = math.max(y1, y2);
@@ -228,9 +215,9 @@ class OfflineMapService {
 
         bool success = false;
         final tileUrls = [
-          'https://mt1.google.com/vt/lyrs=y&hl=id&x=$x&y=$y&z=$z',
-          'https://mt0.google.com/vt/lyrs=s&hl=id&x=$x&y=$y&z=$z',
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x',
+          'https://mt1.google.com/vt/lyrs=p&hl=id&x=$x&y=$y&z=$z',
+          'https://mt0.google.com/vt/lyrs=p&hl=id&x=$x&y=$y&z=$z',
+          'https://mt2.google.com/vt/lyrs=p&hl=id&x=$x&y=$y&z=$z',
         ];
 
         for (final url in tileUrls) {

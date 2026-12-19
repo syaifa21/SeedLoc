@@ -37,11 +37,35 @@ function export_scope_key() {
     if ($active === ['groupId']) return 'g' . (int)$in['groupId'];
     return null;
 }
+function ensure_3mode_columns($pdo) {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        if ($pdo->query("SHOW COLUMNS FROM geotags LIKE 'activityMode'")->rowCount() === 0) {
+            $pdo->exec("ALTER TABLE geotags ADD COLUMN activityMode varchar(32) NOT NULL DEFAULT 'penanaman'");
+        }
+        if ($pdo->query("SHOW COLUMNS FROM geotags LIKE 'plotNumber'")->rowCount() === 0) {
+            $pdo->exec("ALTER TABLE geotags ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''");
+        }
+        if ($pdo->query("SHOW COLUMNS FROM geotags LIKE 'subType'")->rowCount() === 0) {
+            $pdo->exec("ALTER TABLE geotags ADD COLUMN subType varchar(64) NOT NULL DEFAULT ''");
+        }
+        if ($pdo->query("SHOW COLUMNS FROM geotags LIKE 'countQty'")->rowCount() === 0) {
+            $pdo->exec("ALTER TABLE geotags ADD COLUMN countQty int(11) DEFAULT NULL");
+        }
+        if ($pdo->query("SHOW COLUMNS FROM monitoring_logs LIKE 'plotNumber'")->rowCount() === 0) {
+            $pdo->exec("ALTER TABLE monitoring_logs ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''");
+        }
+    } catch (Throwable $e) {}
+}
+
 function get_unified_geotags_base_sql($pdo) {
     // Pastikan schema tabel penunjang sudah ada
     if (function_exists('qr_ensure_schema')) {
         qr_ensure_schema($pdo);
     }
+    ensure_3mode_columns($pdo);
     $cutoff = function_exists('qr_legacy_cutoff') ? qr_legacy_cutoff($pdo) : 0;
 
     return "(
@@ -62,7 +86,17 @@ function get_unified_geotags_base_sql($pdo) {
             g.photoPath,
             g.details,
             COALESCE(p.officers, '-') AS officers,
-            'Tanam Awal' AS entry_type,
+            COALESCE(NULLIF(g.activityMode, ''), 'penanaman') AS activityMode,
+            COALESCE(g.plotNumber, '') AS plotNumber,
+            COALESCE(g.subType, '') AS subType,
+            g.countQty,
+            g.heightCm,
+            g.diameterCm,
+            CASE
+                WHEN g.activityMode = 'pemantauan' THEN 'Pemantauan'
+                WHEN g.activityMode = 'penilaian' THEN 'Penilaian'
+                ELSE 'Penanaman'
+            END AS entry_type,
             CONCAT('g_', g.id) AS composite_id
         FROM geotags g
         LEFT JOIN projects p ON g.projectId = p.projectId
@@ -87,7 +121,13 @@ function get_unified_geotags_base_sql($pdo) {
             m.photoPath,
             m.details,
             COALESCE(p.officers, '-') AS officers,
-            'Monitoring' AS entry_type,
+            'pemantauan' AS activityMode,
+            COALESCE(m.plotNumber, '') AS plotNumber,
+            'Tanaman' AS subType,
+            NULL AS countQty,
+            m.heightCm,
+            m.diameterCm,
+            'Pemantauan' AS entry_type,
             CONCAT('m_', m.id) AS composite_id
         FROM monitoring_logs m
         LEFT JOIN geotags g ON m.geotagId = g.id
@@ -122,8 +162,8 @@ function buildWhere($table, $pdo) {
         else {
             $s = "%{$raw}%";
             if ($table == 'geotags') { 
-                $where[] = "(geotags.itemType LIKE ? OR geotags.locationName LIKE ? OR geotags.details LIKE ? OR geotags.officers LIKE ? OR projects.officers LIKE ?)"; 
-                $p = array_merge($p, [$s, $s, $s, $s, $s]);
+                $where[] = "(geotags.itemType LIKE ? OR geotags.locationName LIKE ? OR geotags.details LIKE ? OR geotags.plotNumber LIKE ? OR geotags.officers LIKE ? OR projects.officers LIKE ?)"; 
+                $p = array_merge($p, [$s, $s, $s, $s, $s, $s]);
             } 
             elseif ($table == 'projects') { 
                 $where[] = "(activityName LIKE ? OR locationName LIKE ? OR officers LIKE ?)"; 
@@ -134,18 +174,60 @@ function buildWhere($table, $pdo) {
 
     // --- 2. FILTERING STANDARD (Geotags) ---
     if ($table == 'geotags') {
-        // Filter Tipe Entri (Tanam Awal vs Monitoring PUP)
+        // Filter Mode Kegiatan (Penanaman vs Pemantauan vs Penilaian)
         if (!empty($input['entry_type']) && $input['entry_type'] !== 'all') {
-            if ($input['entry_type'] === 'tanam') {
-                $where[] = "geotags.source_table = 'geotag'";
-            } elseif ($input['entry_type'] === 'monitoring') {
-                $where[] = "geotags.source_table = 'monitoring'";
+            if ($input['entry_type'] === 'tanam' || $input['entry_type'] === 'penanaman') {
+                $where[] = "(COALESCE(NULLIF(geotags.activityMode, ''), 'penanaman') = 'penanaman')";
+            } elseif ($input['entry_type'] === 'monitoring' || $input['entry_type'] === 'pemantauan') {
+                $where[] = "(geotags.activityMode = 'pemantauan')";
+            } elseif ($input['entry_type'] === 'penilaian') {
+                $where[] = "(geotags.activityMode = 'penilaian')";
             }
         }
 
         // Filter Kondisi
         if (!empty($input['condition']) && $input['condition'] != 'all') { 
             $where[] = "geotags.`condition`=?"; $p[] = $input['condition']; 
+        }
+
+        // Filter Nomor Plot
+        if (!empty($input['plot_number']) && $input['plot_number'] !== 'all') {
+            $where[] = "geotags.plotNumber = ?"; $p[] = $input['plot_number'];
+        }
+
+        // Filter Sub-Tipe / Fase Penilaian
+        if (!empty($input['sub_type']) && $input['sub_type'] !== 'all') {
+            $where[] = "geotags.subType = ?"; $p[] = $input['sub_type'];
+        }
+
+        // Filter Petugas / Surveyor
+        if (!empty($input['officer_filter']) && $input['officer_filter'] !== 'all') {
+            $where[] = "(COALESCE(NULLIF(geotags.officerName, ''), projects.officers, '') LIKE ?)";
+            $p[] = '%' . $input['officer_filter'] . '%';
+        }
+
+        // Filter Status QR (Dengan QR vs Tanpa QR)
+        if (!empty($input['qr_status']) && $input['qr_status'] !== 'all') {
+            if ($input['qr_status'] === 'with_qr') {
+                $where[] = "((geotags.qrToken IS NOT NULL AND geotags.qrToken != '') OR EXISTS (SELECT 1 FROM qr_blanks qbf WHERE qbf.geotagId = geotags.id))";
+            } elseif ($input['qr_status'] === 'no_qr') {
+                $where[] = "((geotags.qrToken IS NULL OR geotags.qrToken = '') AND NOT EXISTS (SELECT 1 FROM qr_blanks qbf WHERE qbf.geotagId = geotags.id))";
+            }
+        }
+
+        // Filter Ukuran (Tinggi / Diameter)
+        if (!empty($input['size_filter']) && $input['size_filter'] !== 'all') {
+            if ($input['size_filter'] === 'h_lt_50') {
+                $where[] = "(geotags.heightCm IS NOT NULL AND geotags.heightCm < 50)";
+            } elseif ($input['size_filter'] === 'h_50_100') {
+                $where[] = "(geotags.heightCm IS NOT NULL AND geotags.heightCm >= 50 AND geotags.heightCm <= 100)";
+            } elseif ($input['size_filter'] === 'h_gt_100') {
+                $where[] = "(geotags.heightCm IS NOT NULL AND geotags.heightCm > 100)";
+            } elseif ($input['size_filter'] === 'd_lt_10') {
+                $where[] = "(geotags.diameterCm IS NOT NULL AND geotags.diameterCm < 10)";
+            } elseif ($input['size_filter'] === 'd_gte_10') {
+                $where[] = "(geotags.diameterCm IS NOT NULL AND geotags.diameterCm >= 10)";
+            }
         }
         
         // Filter Project ID
@@ -262,12 +344,12 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
         
         if (!empty($geoIds)) {
             $phG = implode(',', array_fill(0, count($geoIds), '?'));
-            $unionParts[] = "SELECT 'geotag' AS source_table, g.id AS raw_id, CONCAT('G-', g.id) AS display_id, g.id AS id, g.id AS geotag_id, COALESCE(qb.id, CASE WHEN g.id <= $cutoff THEN g.id ELSE NULL END) AS qrId, g.projectId, g.itemType, g.locationName, g.latitude, g.longitude, g.timestamp, g.condition, g.photoPath, g.details, COALESCE(p.officers, '-') AS officers, 'Tanam Awal' AS entry_type FROM geotags g LEFT JOIN projects p ON g.projectId = p.projectId LEFT JOIN qr_blanks qb ON qb.geotagId = g.id WHERE g.id IN ($phG)";
+            $unionParts[] = "SELECT 'geotag' AS source_table, g.id AS raw_id, CONCAT('G-', g.id) AS display_id, g.id AS id, g.id AS geotag_id, COALESCE(qb.id, CASE WHEN g.id <= $cutoff THEN g.id ELSE NULL END) AS qrId, g.projectId, g.itemType, g.locationName, g.latitude, g.longitude, g.timestamp, g.condition, g.photoPath, g.details, COALESCE(p.officers, '-') AS officers, COALESCE(NULLIF(g.activityMode, ''), 'penanaman') AS activityMode, COALESCE(g.plotNumber, '') AS plotNumber, COALESCE(g.subType, '') AS subType, g.countQty, g.heightCm, g.diameterCm, CASE WHEN g.activityMode='pemantauan' THEN 'Pemantauan' WHEN g.activityMode='penilaian' THEN 'Penilaian' ELSE 'Penanaman' END AS entry_type FROM geotags g LEFT JOIN projects p ON g.projectId = p.projectId LEFT JOIN qr_blanks qb ON qb.geotagId = g.id WHERE g.id IN ($phG)";
             $params = array_merge($params, $geoIds);
         }
         if (!empty($monIds)) {
             $phM = implode(',', array_fill(0, count($monIds), '?'));
-            $unionParts[] = "SELECT 'monitoring' AS source_table, m.id AS raw_id, CONCAT('M-', m.id) AS display_id, m.id AS id, m.geotagId AS geotag_id, m.qrId AS qrId, m.projectId, COALESCE(g.itemType, 'Pohon') AS itemType, COALESCE(g.locationName, p.locationName, '-') AS locationName, COALESCE(m.latitude, g.latitude) AS latitude, COALESCE(m.longitude, g.longitude) AS longitude, m.timestamp, COALESCE(m.condition, g.condition, '-') AS condition, m.photoPath, m.details, COALESCE(p.officers, '-') AS officers, 'Monitoring' AS entry_type FROM monitoring_logs m LEFT JOIN geotags g ON m.geotagId = g.id LEFT JOIN projects p ON m.projectId = p.projectId WHERE m.id IN ($phM)";
+            $unionParts[] = "SELECT 'monitoring' AS source_table, m.id AS raw_id, CONCAT('M-', m.id) AS display_id, m.id AS id, m.geotagId AS geotag_id, m.qrId AS qrId, m.projectId, COALESCE(g.itemType, 'Pohon') AS itemType, COALESCE(g.locationName, p.locationName, '-') AS locationName, COALESCE(m.latitude, g.latitude) AS latitude, COALESCE(m.longitude, g.longitude) AS longitude, m.timestamp, COALESCE(m.condition, g.condition, '-') AS condition, m.photoPath, m.details, COALESCE(p.officers, '-') AS officers, 'pemantauan' AS activityMode, COALESCE(m.plotNumber, '') AS plotNumber, 'Tanaman' AS subType, NULL AS countQty, m.heightCm, m.diameterCm, 'Pemantauan' AS entry_type FROM monitoring_logs m LEFT JOIN geotags g ON m.geotagId = g.id LEFT JOIN projects p ON m.projectId = p.projectId WHERE m.id IN ($phM)";
             $params = array_merge($params, $monIds);
         }
         
@@ -292,15 +374,17 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
             $out = fopen('php://output', 'w'); 
             fputs($out, "\xEF\xBB\xBF"); // BOM UTF-8
             
-            // Header Lengkap (Mendukung Timeseries Monitoring & QR)
-            fputcsv($out, ['ID', 'Tipe Entri', 'QR Code', 'ID Bibit Asal', 'ProjectID', 'Petugas', 'Lat', 'Lng', 'Lokasi', 'Waktu', 'Jenis Pohon', 'Kondisi', 'Keterangan', 'Photo URL']);
+            // Header Lengkap (Mendukung 3 Mode: Penanaman, Pemantauan, Penilaian)
+            fputcsv($out, ['ID', 'Mode Kegiatan', 'No. Plot', 'Sub-Tipe / Fase', 'QR Code', 'ID Bibit Asal', 'ProjectID', 'Petugas', 'Lat', 'Lng', 'Lokasi', 'Tinggi (cm)', 'Diameter (mm)', 'Jumlah', 'Waktu', 'Jenis Pohon/Objek', 'Kondisi', 'Keterangan', 'Photo URL']);
             
             // Loop One-by-One (Hemat RAM)
             $count = 0;
             while($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 fputcsv($out, [
                     $r['display_id'] ?? ('#' . $r['id']),
-                    $r['entry_type'] ?? 'Tanam Awal',
+                    $r['entry_type'] ?? 'Penanaman',
+                    $r['plotNumber'] ?? '',
+                    $r['subType'] ?? '',
                     !empty($r['qrId']) ? '#' . $r['qrId'] : '-',
                     !empty($r['geotag_id']) ? '#' . $r['geotag_id'] : ('#' . $r['id']),
                     $r['projectId'],
@@ -308,6 +392,9 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
                     $r['latitude'],
                     $r['longitude'],
                     $r['locationName'],
+                    $r['heightCm'] ?? '',
+                    $r['diameterCm'] ?? '',
+                    $r['countQty'] ?? '',
                     $r['timestamp'],
                     $r['itemType'],
                     $r['condition'],

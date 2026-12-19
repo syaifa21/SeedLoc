@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
 import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/geotag.dart';
 import '../services/location_service.dart';
@@ -18,18 +20,27 @@ class GeotagDetailScreen extends StatefulWidget {
 class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
   Position? _currentPosition;
   String _currentAccuracy = '--';
-  String _currentLocationText = '--';
   Timer? _locationTimer;
+  double? _compassHeading;
+  StreamSubscription<CompassEvent>? _compassSub;
 
   @override
   void initState() {
     super.initState();
     _startLocationTracking();
+    try {
+      _compassSub = FlutterCompass.events?.listen((event) {
+        if (mounted && event.heading != null) {
+          setState(() => _compassHeading = event.heading);
+        }
+      });
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _locationTimer?.cancel();
+    _compassSub?.cancel();
     super.dispose();
   }
 
@@ -41,14 +52,12 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
           setState(() {
             _currentPosition = position;
             _currentAccuracy = '${position.accuracy.toStringAsFixed(1)} m';
-            _currentLocationText = '${position.latitude.toStringAsFixed(6)}, ${position.longitude.toStringAsFixed(6)}';
           });
         }
       } catch (e) {
         if (mounted) {
           setState(() {
             _currentAccuracy = 'Error';
-            _currentLocationText = 'Error mendapatkan lokasi';
           });
         }
       }
@@ -59,8 +68,9 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
   Widget build(BuildContext context) {
     bool hasPhoto = widget.geotag.photoPath.isNotEmpty && File(widget.geotag.photoPath).existsSync();
 
-    // Hitung jarak real-time dari posisi pengguna sekarang ke titik tersimpan
+    // Hitung jarak & arah kompas real-time dari posisi pengguna sekarang ke titik tersimpan
     String distanceText = '--';
+    double? targetBearingDeg;
     if (_currentPosition != null) {
       double dist = LocationService.calculateDistance(
         _currentPosition!.latitude,
@@ -73,6 +83,13 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
       } else {
         distanceText = '${(dist / 1000).toStringAsFixed(2)} km';
       }
+      final rawBearing = Geolocator.bearingBetween(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+        widget.geotag.latitude,
+        widget.geotag.longitude,
+      );
+      targetBearingDeg = (rawBearing + 360.0) % 360.0;
     }
 
     return Scaffold(
@@ -328,6 +345,21 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    _buildInfoRow(
+                      'Mode Kegiatan',
+                      widget.geotag.activityMode == 'pemantauan'
+                          ? '2. Pemantauan'
+                          : (widget.geotag.activityMode == 'penilaian' ? '3. Penilaian' : '1. Penanaman'),
+                    ),
+                    if (widget.geotag.plotNumber.isNotEmpty)
+                      _buildInfoRow('Nomor Plot', widget.geotag.plotNumber),
+                    if (widget.geotag.subType.isNotEmpty)
+                      _buildInfoRow(
+                        widget.geotag.activityMode == 'penilaian' ? 'Fase Penilaian' : 'Kategori',
+                        widget.geotag.subType,
+                      ),
+                    if (widget.geotag.countQty != null)
+                      _buildInfoRow('Jumlah / Frekuensi', '${widget.geotag.countQty} individu'),
                     _buildInfoRow('Lokasi / Blok', widget.geotag.locationName.isNotEmpty ? widget.geotag.locationName : '-'),
                     _buildInfoRow('Device ID', widget.geotag.deviceId.isNotEmpty ? widget.geotag.deviceId : '-'),
                     if (widget.geotag.qrToken != null && widget.geotag.qrToken!.isNotEmpty)
@@ -390,6 +422,46 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
                         Text(_currentAccuracy, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                       ],
                     ),
+                    if (targetBearingDeg != null) ...[
+                      const Divider(height: 20),
+                      Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: const Color(0xFF86EFAC), width: 1.5),
+                            ),
+                            child: Center(
+                              child: Transform.rotate(
+                                angle: (((_compassHeading != null ? (targetBearingDeg - _compassHeading!) : targetBearingDeg)) * math.pi) / 180.0,
+                                child: const Icon(Icons.navigation_rounded, color: Color(0xFF15803D), size: 28),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Arah Target: ${targetBearingDeg.toStringAsFixed(0)}°',
+                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
+                                ),
+                                Text(
+                                  _compassHeading != null
+                                      ? 'Putar HP mengikuti panah hijau menuju titik pohon/plot'
+                                      : 'Arah sudut dari Utara sejati (kompas HP tidak aktif)',
+                                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF4B5563)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -250,12 +250,39 @@ elseif (in_array($action, ['list', 'gallery', 'map', 'users'])) {
         } 
         // --- DAFTAR LIST (Data Projects) ---
         elseif ($action == 'list' && $table == 'projects') {
+            $pub_cfg_file = __DIR__ . '/../public_group.json';
+            $pub_cfg = file_exists($pub_cfg_file) ? json_decode(file_get_contents($pub_cfg_file), true) : [];
+            $active_public_gid = $pub_cfg['groupId'] ?? 'all';
+            $selected_proj_group = $_GET['groupId'] ?? (($has_groups && $active_public_gid !== 'all' && !empty($active_public_gid)) ? (string)$active_public_gid : 'all');
+            $proj_search = trim((string)($_GET['search'] ?? ''));
+
+            $proj_where = [];
+            $proj_params = [];
             if ($has_groups) {
-                $sql = "SELECT projects.*, project_groups.name as groupName FROM projects LEFT JOIN project_groups ON projects.groupId = project_groups.id ORDER BY projectId DESC";
-            } else {
-                $sql = "SELECT * FROM projects ORDER BY projectId DESC";
+                if ($selected_proj_group === 'unassigned') {
+                    $proj_where[] = "(projects.groupId IS NULL OR projects.groupId = 0)";
+                } elseif ($selected_proj_group !== 'all' && $selected_proj_group !== '' && is_numeric($selected_proj_group)) {
+                    $proj_where[] = "projects.groupId = ?";
+                    $proj_params[] = (int)$selected_proj_group;
+                }
             }
-            $list_data = $pdo->query($sql)->fetchAll();
+            if ($proj_search !== '') {
+                $proj_where[] = "(CAST(projects.projectId AS CHAR) LIKE ? OR projects.activityName LIKE ? OR projects.locationName LIKE ? OR projects.officers LIKE ?)";
+                $like = '%' . $proj_search . '%';
+                array_push($proj_params, $like, $like, $like, $like);
+            }
+            $proj_w_sql = $proj_where ? ("WHERE " . implode(" AND ", $proj_where)) : "";
+
+            if ($has_groups) {
+                $sql = "SELECT projects.*, project_groups.name as groupName FROM projects LEFT JOIN project_groups ON projects.groupId = project_groups.id $proj_w_sql ORDER BY projectId DESC";
+                $unassigned_project_count = (int)$pdo->query("SELECT COUNT(*) FROM projects WHERE groupId IS NULL OR groupId = 0")->fetchColumn();
+            } else {
+                $sql = "SELECT * FROM projects $proj_w_sql ORDER BY projectId DESC";
+                $unassigned_project_count = 0;
+            }
+            $stmtProj = $pdo->prepare($sql);
+            $stmtProj->execute($proj_params);
+            $list_data = $stmtProj->fetchAll();
         }
         else {
             // Logic umum untuk tabel lain (misal: projects)
