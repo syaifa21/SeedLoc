@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:io';
 import 'dart:async';
 import 'package:geolocator/geolocator.dart';
@@ -56,203 +57,408 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    bool hasPhoto = widget.geotag.photoPath.isNotEmpty && File(widget.geotag.photoPath).existsSync();
+
+    // Hitung jarak real-time dari posisi pengguna sekarang ke titik tersimpan
+    String distanceText = '--';
+    if (_currentPosition != null) {
+      double dist = LocationService.calculateDistance(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+        widget.geotag.latitude,
+        widget.geotag.longitude,
+      );
+      if (dist < 1000) {
+        distanceText = '${dist.toStringAsFixed(1)} meter';
+      } else {
+        distanceText = '${(dist / 1000).toStringAsFixed(2)} km';
+      }
+    }
+
     return Scaffold(
+      backgroundColor: const Color(0xFFF6F8F6),
       appBar: AppBar(
         title: const Text('Detail Data Geotag'),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.geotag.itemType.isNotEmpty ? widget.geotag.itemType : 'Tanpa Nama',
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: _getConditionColor(widget.geotag.condition).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: _getConditionColor(widget.geotag.condition)),
-                      ),
-                      child: Text(
-                        'Kondisi: ${widget.geotag.condition}',
-                        style: TextStyle(
-                          color: _getConditionColor(widget.geotag.condition),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Real-time Location Information
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Lokasi Real-time',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildInfoRow('Lokasi Saat Ini', _currentLocationText),
-                    _buildInfoRow('Akurasi Saat Ini', _currentAccuracy),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'Lokasi diperbarui setiap 2 detik',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.blue,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Saved Location Information
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Lokasi Tersimpan',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildInfoRow('Koordinat', '${widget.geotag.latitude.toStringAsFixed(6)}, ${widget.geotag.longitude.toStringAsFixed(6)}'),
-                    _buildInfoRow('Lokasi', widget.geotag.locationName),
-                    _buildInfoRow('Device ID', widget.geotag.deviceId),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Timestamp Information
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Informasi Waktu',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildInfoRow('Tanggal & Waktu', _formatDateTime(widget.geotag.timestamp)),
-                    _buildInfoRow('Timestamp', widget.geotag.timestamp),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Details
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Detail Data',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildInfoRow('Detail', widget.geotag.details),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Photo Section
-            if (widget.geotag.photoPath.isNotEmpty)
+            // 1. Photo Hero Banner
+            if (hasPhoto)
               Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Foto',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        height: 200,
+                margin: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                child: Stack(
+                  children: [
+                    Image.file(
+                      File(widget.geotag.photoPath),
+                      width: double.infinity,
+                      height: 240,
+                      fit: BoxFit.cover,
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          image: DecorationImage(
-                            image: FileImage(File(widget.geotag.photoPath)),
-                            fit: BoxFit.cover,
+                          gradient: LinearGradient(
+                            begin: Alignment.bottomCenter,
+                            end: Alignment.topCenter,
+                            colors: [
+                              Colors.black.withOpacity(0.8),
+                              Colors.transparent,
+                            ],
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Path: ${widget.geotag.photoPath.split('/').last}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey,
+                        child: Row(
+                          children: [
+                            const Icon(Icons.photo_camera_rounded, color: Colors.white, size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.geotag.photoPath.split('/').last,
+                                style: const TextStyle(color: Colors.white, fontSize: 12),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Card(
+                margin: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                color: const Color(0xFFE8F5E9),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 36),
+                  child: Column(
+                    children: [
+                      Icon(Icons.forest_rounded, size: 64, color: Colors.green.shade700),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Tidak ada foto tersimpan',
+                        style: TextStyle(color: Colors.green.shade900, fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
                 ),
               ),
+
+            const SizedBox(height: 16),
+
+            // 2. Identification & Condition Header Card
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(18.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.geotag.itemType.isNotEmpty ? widget.geotag.itemType : 'Tanaman Tanpa Nama',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF111827),
+                            ),
+                          ),
+                        ),
+                        if (widget.geotag.serverId != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2FE),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'PUP #${widget.geotag.serverId}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0369A1),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        // Condition pill
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _getConditionColor(widget.geotag.condition).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: _getConditionColor(widget.geotag.condition).withOpacity(0.5)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _getConditionColor(widget.geotag.condition),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Kondisi: ${widget.geotag.condition}',
+                                style: TextStyle(
+                                  color: _getConditionColor(widget.geotag.condition),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        // Sync status pill
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: widget.geotag.isSynced ? const Color(0xFFE8F5E9) : const Color(0xFFFFF7ED),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: widget.geotag.isSynced ? const Color(0xFFA5D6A7) : const Color(0xFFFFCC80),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.geotag.isSynced ? Icons.cloud_done_rounded : Icons.cloud_upload_outlined,
+                                size: 14,
+                                color: widget.geotag.isSynced ? const Color(0xFF2E7D32) : const Color(0xFFEA580C),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                widget.geotag.isSynced ? 'Tersinkron ke Server' : 'Tersimpan Lokal',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: widget.geotag.isSynced ? const Color(0xFF2E7D32) : const Color(0xFFEA580C),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // 3. Saved Location Card (with Copy Coordinates action)
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(18.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.pin_drop_rounded, color: Color(0xFF2E7D32), size: 20),
+                        SizedBox(width: 8),
+                        Text(
+                          'Lokasi & Koordinat Titik',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F2937)),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 22),
+                    // Coordinate with copy chip
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF9FAFB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE5E7EB)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.my_location_rounded, size: 20, color: Color(0xFF4B5563)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Koordinat GPS:', style: TextStyle(fontSize: 11, color: Color(0xFF6B7280))),
+                                Text(
+                                  '${widget.geotag.latitude.toStringAsFixed(6)}, ${widget.geotag.longitude.toStringAsFixed(6)}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF111827)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.copy_rounded, size: 18, color: Color(0xFF2E7D32)),
+                            tooltip: 'Salin Koordinat',
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(
+                                text: '${widget.geotag.latitude.toStringAsFixed(6)}, ${widget.geotag.longitude.toStringAsFixed(6)}',
+                              ));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Koordinat berhasil disalin ke clipboard!')),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildInfoRow('Lokasi / Blok', widget.geotag.locationName.isNotEmpty ? widget.geotag.locationName : '-'),
+                    _buildInfoRow('Device ID', widget.geotag.deviceId.isNotEmpty ? widget.geotag.deviceId : '-'),
+                    if (widget.geotag.qrToken != null && widget.geotag.qrToken!.isNotEmpty)
+                      _buildInfoRow('QR Token', widget.geotag.qrToken!),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // 4. Live GPS Proximity Tracker Card
+            Card(
+              margin: EdgeInsets.zero,
+              color: const Color(0xFFF0FDF4),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: Color(0xFFBBF7D0)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.radar_rounded, color: Color(0xFF16A34A), size: 20),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Radar Jarak Real-Time',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF166534)),
+                        ),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDCFCE7),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text('Live GPS 2s', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Jarak dari posisi Anda:', style: TextStyle(fontSize: 13, color: Color(0xFF374151))),
+                        Text(
+                          distanceText,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Akurasi sinyal saat ini:', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                        Text(_currentAccuracy, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // 5. Timestamp Information Card
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(18.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.calendar_today_rounded, color: Color(0xFF2E7D32), size: 18),
+                        SizedBox(width: 8),
+                        Text(
+                          'Informasi Waktu Perekaman',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1F2937)),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 20),
+                    _buildInfoRow('Waktu Lokal', _formatDateTime(widget.geotag.timestamp)),
+                    _buildInfoRow('Timestamp ISO', widget.geotag.timestamp),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // 6. Details / Notes Card
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(18.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.notes_rounded, color: Color(0xFF2E7D32), size: 20),
+                        SizedBox(width: 8),
+                        Text(
+                          'Catatan Lapangan & Pertumbuhan',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1F2937)),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 20),
+                    Text(
+                      widget.geotag.details.isNotEmpty ? widget.geotag.details : 'Tidak ada catatan tambahan untuk tanaman ini.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: widget.geotag.details.isNotEmpty ? const Color(0xFF374151) : Colors.grey.shade500,
+                        fontStyle: widget.geotag.details.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 20),
           ],
         ),
       ),
@@ -268,17 +474,22 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
           SizedBox(
             width: 120,
             child: Text(
-              '$label:',
+              label,
               style: const TextStyle(
                 fontWeight: FontWeight.w500,
-                color: Colors.grey,
+                fontSize: 13,
+                color: Color(0xFF6B7280),
               ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(fontSize: 16),
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF111827),
+              ),
             ),
           ),
         ],
@@ -288,16 +499,18 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
 
   Color _getConditionColor(String condition) {
     switch (condition.toLowerCase()) {
+      case 'hidup':
       case 'baik':
-        return Colors.green;
+        return const Color(0xFF16A34A);
+      case 'merana':
       case 'cukup':
-        return Colors.orange;
+        return const Color(0xFFD97706);
+      case 'mati':
       case 'buruk':
-        return Colors.red;
       case 'rusak':
-        return Colors.red;
+        return const Color(0xFFDC2626);
       default:
-        return Colors.grey;
+        return const Color(0xFF6B7280);
     }
   }
 
@@ -310,3 +523,4 @@ class _GeotagDetailScreenState extends State<GeotagDetailScreen> {
     }
   }
 }
+

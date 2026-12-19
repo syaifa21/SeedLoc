@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:device_info_plus/device_info_plus.dart';
@@ -8,10 +8,14 @@ import '../database/database_helper.dart';
 import '../services/location_service.dart';
 import '../services/image_service.dart';
 import '../services/metadata_service.dart';
+import '../services/sync_service.dart';
+import 'package:flutter_compass/flutter_compass.dart';
 
 class FieldDataScreen extends StatefulWidget {
   final int projectId;
-  const FieldDataScreen({super.key, required this.projectId});
+  final int? serverId;
+  final String? qrToken;
+  const FieldDataScreen({super.key, required this.projectId, this.serverId, this.qrToken});
 
   @override
   State<FieldDataScreen> createState() => _FieldDataScreenState();
@@ -20,8 +24,17 @@ class FieldDataScreen extends StatefulWidget {
 class _FieldDataScreenState extends State<FieldDataScreen> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _detailsController = TextEditingController();
+  final TextEditingController _heightController = TextEditingController();
+  final TextEditingController _diameterController = TextEditingController();
 
-  // --- DATA INPUT FORM (Fitur Penting: Metadata Dinamis) ---
+  // --- DATA MONITORING PUP (Plot Ukur Permanen / Timeseries) ---
+  bool _isMonitoringMode = false;
+  Geotag? _existingGeotag;
+  List<Geotag> _monitoringHistory = [];
+
+  // --- DATA PROJECT & INPUT FORM (Lokasi Terkunci dari Project ID & Metadata per Group Project) ---
+  String? _lockedProjectLocation;
+  String _projectOfficerName = '';
   List<String> _locations = [];
   List<String> _treeTypes = [];
   bool _isLoadingMeta = true;
@@ -41,45 +54,175 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
   Color _gpsColor = Colors.orange;
   double _currentRawAccuracy = 0; // Akurasi mentah dari satelit
   bool _isLocked = false; // Fitur kunci lokasi agar tidak berubah saat foto
+  double _heading = 0; // Arah kompas (derajat), bekerja offline
+  StreamSubscription<CompassEvent>? _compassStream;
 
   @override
   void initState() {
     super.initState();
-    _loadMetadata(); // Muat data dropdown
-    _startSmartTracking(); // Mulai tracking GPS otomatis
+    _loadMetadata(); // Muat data dropdown sesuai Group Project & cek mode monitoring PUP
+    _compassStream = FlutterCompass.events?.listen((e) {
+      if (e.heading != null) _heading = (e.heading! + 360) % 360;
+    });
   }
 
   @override
   void dispose() {
     _positionStream?.cancel(); // Matikan GPS saat keluar menu ini hemat baterai
+    _compassStream?.cancel();
     _detailsController.dispose();
+    _heightController.dispose();
+    _diameterController.dispose();
     super.dispose();
   }
 
-  // --- 1. LOAD DATA DARI SERVER/LOKAL ---
+  // --- 1. LOAD DATA DARI SERVER/LOKAL & CEK PUP MODE ---
   Future<void> _loadMetadata() async {
     try {
-      var trees = await MetadataService.getTreeTypes();
-      var locs = await MetadataService.getLocations();
+      // Coba perbarui metadata Group Project & lokasi terkunci Project ID dari server (jika online)
+      await MetadataService.fetchAndSaveMetadata(projectId: widget.projectId);
+
+      var trees = await MetadataService.getTreeTypes(projectId: widget.projectId);
+      var locs = await MetadataService.getLocations(projectId: widget.projectId);
+      final lockedLoc = await MetadataService.getLockedProjectLocation(widget.projectId);
+      final projOfficers = await MetadataService.getProjectOfficers(widget.projectId);
+
+      // Cek apakah QR ini sudah terdaftar sebagai pohon (PUP - Plot Ukur Permanen)
+      Geotag? existing;
+      List<Geotag> history = [];
+
+      if (widget.serverId != null) {
+        // 1. Cek dari database SQLite lokal (Bekerja 100% OFFLINE)
+        existing = await DatabaseHelper().getGeotagByServerId(widget.serverId!);
+
+        // 2. Jika belum ada di lokal, coba cek secara online via SyncService (Fallback online)
+        if (existing == null) {
+          try {
+            final qrRes = await SyncService().checkQrStatus(widget.serverId!, widget.projectId, widget.qrToken);
+            if (qrRes['state'] == 'used' && qrRes['info'] != null) {
+              final info = qrRes['info'];
+              final lat = double.tryParse(info['latitude']?.toString() ?? '') ?? 0.0;
+              final lng = double.tryParse(info['longitude']?.toString() ?? '') ?? 0.0;
+              if (lat != 0.0 || lng != 0.0) {
+                existing = Geotag(
+                  projectId: widget.projectId,
+                  latitude: lat,
+                  longitude: lng,
+                  locationName: info['locationName']?.toString() ?? '',
+                  timestamp: info['timestamp']?.toString() ?? DateTime.now().toIso8601String(),
+                  itemType: info['itemType']?.toString() ?? '',
+                  condition: info['condition']?.toString() ?? 'Hidup',
+                  details: '',
+                  photoPath: '',
+                  isSynced: true,
+                  deviceId: 'Server',
+                  serverId: widget.serverId,
+                  qrToken: widget.qrToken,
+                );
+                // Simpan cache ke SQLite agar selanjutnya bisa offline
+                await DatabaseHelper().upsertDownloadedGeotag(existing);
+              }
+            }
+          } catch (_) {}
+        }
+
+        // Ambil riwayat pemantauan sebelumnya untuk melihat rekam jejak pertumbuhan
+        history = await DatabaseHelper().getGeotagHistoryByServerId(widget.serverId!);
+
+        // Gabungkan dengan riwayat petugas lain yang sudah diunduh (offline), buang duplikat
+        try {
+          final seen = history.map((h) => '${h.timestamp}|${h.deviceId}').toSet();
+          final remote = await DatabaseHelper().getRemoteHistoryByServerId(widget.serverId!);
+          for (final r in remote) {
+            final key = '${r['timestamp']}|${r['deviceId']}';
+            if (seen.contains(key)) continue;
+            seen.add(key);
+            history.add(Geotag(
+              projectId: widget.projectId,
+              latitude: 0,
+              longitude: 0,
+              locationName: '',
+              timestamp: (r['timestamp'] ?? '').toString(),
+              itemType: '',
+              condition: (r['condition'] ?? '').toString(),
+              details: (r['details'] ?? '').toString(),
+              photoPath: '',
+              isSynced: true,
+              deviceId: (r['deviceId'] ?? '').toString(),
+              serverId: widget.serverId,
+              heightCm: (r['heightCm'] as num?)?.toDouble(),
+              diameterCm: (r['diameterCm'] as num?)?.toDouble(),
+              officerName: (r['officerName'] ?? '').toString(),
+            ));
+          }
+          history.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        } catch (_) {}
+      }
       
       if (mounted) {
         setState(() {
           _treeTypes = trees;
           _locations = locs;
-          // Auto-select item pertama jika ada
-          if (_treeTypes.isNotEmpty) _itemType = _treeTypes.first;
-          if (_locations.isNotEmpty) _selectedLocation = _locations.first;
+          _monitoringHistory = history;
+          _lockedProjectLocation = lockedLoc;
+          _projectOfficerName = projOfficers;
+
+          if (existing != null) {
+            // MODE MONITORING PUP AKTIF (Plot Ukur Permanen)
+            _isMonitoringMode = true;
+            _existingGeotag = existing;
+            _selectedLocation = (lockedLoc != null && lockedLoc.isNotEmpty) ? lockedLoc : existing.locationName;
+            _itemType = existing.itemType;
+            _condition = existing.condition;
+            _isLocked = true;
+            _finalPosition = Position(
+              latitude: existing.latitude,
+              longitude: existing.longitude,
+              accuracy: 0.0,
+              timestamp: DateTime.now(),
+              altitude: 0.0,
+              heading: 0.0,
+              speed: 0.0,
+              speedAccuracy: 0.0,
+              altitudeAccuracy: 0.0,
+              headingAccuracy: 0.0,
+            );
+            _gpsStatusText = "PUP Terkunci (Titik Tetap)";
+            _gpsColor = Colors.teal;
+          } else {
+            // Mode Pendaftaran Pohon Baru
+            if (_treeTypes.isNotEmpty) _itemType = _treeTypes.first;
+            if (lockedLoc != null && lockedLoc.isNotEmpty) {
+              if (!_locations.contains(lockedLoc)) {
+                _locations = [lockedLoc, ..._locations];
+              }
+              _selectedLocation = lockedLoc;
+            } else if (_locations.isNotEmpty) {
+              _selectedLocation = _locations.first;
+            }
+          }
           _isLoadingMeta = false;
         });
+
+        // Jalankan GPS hanya jika bukan mode monitoring PUP (karena PUP titik koordinatnya tetap)
+        if (existing == null) {
+          _startSmartTracking();
+        }
       }
     } catch (e) {
       print("Error loading metadata: $e");
-      if (mounted) setState(() => _isLoadingMeta = false);
+      if (mounted) {
+        setState(() => _isLoadingMeta = false);
+        _startSmartTracking();
+      }
     }
   }
 
   // --- 2. LOGIC GPS PINTAR (SMART BUFFERING) ---
   void _startSmartTracking() async {
+    // Jika mode monitoring PUP, koordinat tetap mengacu pada data awal pohon
+    if (_isMonitoringMode) return;
+
     // Cek Izin Lokasi
     LocationPermission permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -95,7 +238,7 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
 
     // Mulai Stream (Menggunakan stream High Accuracy dari LocationService)
     _positionStream = LocationService.getHighAccuracyStream().listen((Position newPos) {
-      if (!mounted || _isLocked) return; // Jangan update jika sudah dikunci user
+      if (!mounted || _isLocked || _isMonitoringMode) return; // Jangan update jika dikunci / mode PUP
 
       setState(() {
         _currentRawAccuracy = newPos.accuracy;
@@ -192,6 +335,12 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
 
   // --- 3. FITUR KUNCI LOKASI ---
   void _toggleLock() {
+    if (_isMonitoringMode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Koordinat Plot Ukur Permanen (PUP) tidak dapat diubah.')),
+      );
+      return;
+    }
     if (_finalPosition == null) return;
     setState(() {
       _isLocked = !_isLocked;
@@ -214,35 +363,38 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
     }
 
     // Kunci lokasi otomatis saat mau foto agar data konsisten
-    if (!_isLocked) setState(() => _isLocked = true);
+    if (!_isLocked && !_isMonitoringMode) setState(() => _isLocked = true);
 
-    // Siapkan Info Watermark
+    // Siapkan Info Watermark (hanya Lat, Long, Akurasi, Waktu)
     final DateTime now = DateTime.now();
-    String info = 'Lokasi: ${_selectedLocation ?? "-"}\n'
-        'Lat: ${_finalPosition!.latitude.toStringAsFixed(6)}\n'
-        'Lng: ${_finalPosition!.longitude.toStringAsFixed(6)}\n'
-        'Akurasi: ${_finalPosition!.accuracy.toStringAsFixed(1)}m\n'
-        'Waktu: ${now.day}/${now.month}/${now.year} ${now.hour}:${now.minute}\n'
-;
+    final String timeStr =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year} '
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+    String info = 'Lat: ${_finalPosition!.latitude.toStringAsFixed(6)}\n'
+        'Long: ${_finalPosition!.longitude.toStringAsFixed(6)}\n'
+        'Akurasi: ${_isMonitoringMode ? "PUP Tetap" : "${_finalPosition!.accuracy.toStringAsFixed(1)}m"}\n'
+        'Waktu: $timeStr';
 
     String fileName = 'IMG_${now.millisecondsSinceEpoch}';
 
-    // Panggil Service Foto
+    // Panggil Service Foto (Stamping kompas kiri atas + koordinat/waktu/arah kanan bawah tanpa peta)
     String? path = await ImageService.pickImage(
         geotagInfo: info,
         customFileName: fileName,
-        tempPath: 'unused' // Parameter pelengkap
+        tempPath: 'unused', // Parameter pelengkap
+        latitude: _finalPosition!.latitude,
+        longitude: _finalPosition!.longitude,
+        accuracy: _finalPosition!.accuracy,
+        heading: _heading,
+        timestamp: now,
     );
 
     if (path != null) {
       setState(() => _photoPath = path);
-    } else {
-      // Jika batal foto, buka kunci lagi (opsional)
-      // setState(() => _isLocked = false); 
     }
   }
 
-  // --- 5. SIMPAN DATA (Fitur Penting: Device ID & DB Save) ---
+  // --- 5. SIMPAN DATA (Fitur Penting: Device ID & DB Save Timeseries) ---
   Future<void> _saveData() async {
     if (!_formKey.currentState!.validate()) return;
     
@@ -250,9 +402,17 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lokasi belum terkunci!')));
        return;
     }
+
+    if (_isMonitoringMode && _photoPath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Silakan ambil foto kondisi pertumbuhan terbaru pohon!'),
+        backgroundColor: Colors.orange,
+      ));
+      return;
+    }
     
-    // Warning jika akurasi masih di atas 15m
-    if (_finalPosition!.accuracy > 15.0) {
+    // Warning jika akurasi masih di atas 15m (hanya untuk pohon baru)
+    if (!_isMonitoringMode && _finalPosition!.accuracy > 15.0) {
       bool confirm = await showDialog(
         context: context, 
         builder: (c) => AlertDialog(
@@ -276,173 +436,634 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
       print("Error getting device ID: $e");
     }
 
-    // Buat Objek Geotag
+    final double? heightCm = double.tryParse(_heightController.text.trim().replaceAll(',', '.'));
+    final double? diameterCm = double.tryParse(_diameterController.text.trim().replaceAll(',', '.'));
+    final String officerName = _projectOfficerName;
+
+    // Peringatan kualitas data time series (hanya mode monitoring, boleh dilanjutkan)
+    if (_isMonitoringMode && _monitoringHistory.isNotEmpty) {
+      final warnings = <String>[];
+      final last = _monitoringHistory.first; // riwayat sudah urut terbaru
+      final lastTime = DateTime.tryParse(last.timestamp);
+      if (lastTime != null && DateTime.now().difference(lastTime).inHours < 24) {
+        final who = last.officerName.isNotEmpty ? last.officerName : 'petugas lain';
+        warnings.add('Pohon ini sudah diukur oleh $who kurang dari 24 jam lalu (${last.timestamp.split('T').first}).');
+      }
+      final prevHeights = _monitoringHistory.where((h) => h.heightCm != null).toList();
+      if (heightCm != null && prevHeights.isNotEmpty && heightCm < prevHeights.first.heightCm! * 0.8) {
+        warnings.add('Tinggi ${heightCm.toStringAsFixed(0)} cm turun lebih dari 20% dari pengukuran terakhir (${prevHeights.first.heightCm!.toStringAsFixed(0)} cm).');
+      }
+      final prevDiam = _monitoringHistory.where((h) => h.diameterCm != null).toList();
+      if (diameterCm != null && prevDiam.isNotEmpty && diameterCm < prevDiam.first.diameterCm! * 0.8) {
+        warnings.add('Diameter ${diameterCm.toStringAsFixed(1)} cm turun lebih dari 20% dari pengukuran terakhir (${prevDiam.first.diameterCm!.toStringAsFixed(1)} cm).');
+      }
+      if (warnings.isNotEmpty) {
+        bool proceed = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Periksa Kembali'),
+            content: Text(warnings.join('\n\n')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Perbaiki')),
+              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Tetap Simpan')),
+            ],
+          ),
+        ) ?? false;
+        if (!proceed) return;
+      }
+    }
+
+    // Buat Objek Geotag Baru (Record Timeseries baru, data lama tetap tersimpan)
     Geotag newGeotag = Geotag(
       projectId: widget.projectId,
       latitude: _finalPosition!.latitude,
       longitude: _finalPosition!.longitude,
-      locationName: _selectedLocation!,
+      locationName: _selectedLocation ?? _lockedProjectLocation ?? '',
       timestamp: DateTime.now().toIso8601String(),
-      itemType: _itemType!,
+      itemType: _itemType ?? '',
       condition: _condition,
-      details: _detailsController.text,
+      details: _detailsController.text.trim(),
       photoPath: _photoPath ?? "",
       deviceId: deviceId,
+      serverId: widget.serverId,
+      qrToken: widget.qrToken,
+      isSynced: false,
+      heightCm: heightCm,
+      diameterCm: diameterCm,
+      officerName: officerName,
     );
 
-    // Simpan ke SQLite
+    // Simpan ke SQLite (Menambahkan baris baru ke time-series tanpa menimpa data lama)
     await DatabaseHelper().insertGeotag(newGeotag);
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Data Berhasil Disimpan!'), 
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_isMonitoringMode
+            ? '✓ Data Pemantauan PUP (Timeseries) Berhasil Disimpan!'
+            : (widget.serverId != null
+                ? '✓ Data Pohon & Pemantauan Pertama (Sesi #1) Berhasil Disimpan!'
+                : '✓ Data Pohon Berhasil Disimpan!')), 
         backgroundColor: Colors.green
       ));
       
-      // RESET FORM UNTUK INPUT BERIKUTNYA
-      _detailsController.clear();
-      setState(() { 
-        _photoPath = null; 
-        _isLocked = false; // Buka kunci GPS
-        _positionBuffer.clear(); // Reset buffer GPS
-        _gpsStatusText = "Mencari titik baru...";
-        // _selectedLocation & _itemType JANGAN direset agar mempercepat input berulang
-      });
+      if (widget.serverId != null) {
+        Navigator.pop(context, true); // Kembali jika dari mode QR Scan
+      } else {
+        // RESET FORM UNTUK INPUT BERIKUTNYA
+        _detailsController.clear();
+        _heightController.clear();
+        _diameterController.clear();
+        setState(() { 
+          _photoPath = null; 
+          _isLocked = false; // Buka kunci GPS
+          _positionBuffer.clear(); // Reset buffer GPS
+          _gpsStatusText = "Mencari titik baru...";
+          // _selectedLocation & _itemType JANGAN direset agar mempercepat input berulang
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoadingMeta) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_isLoadingMeta) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF2E7D32)),
+        ),
+      );
+    }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Input Data Lapangan')),
+      backgroundColor: const Color(0xFFF6F8F6),
+      appBar: AppBar(
+        title: Text(_isMonitoringMode ? 'Monitoring PUP #${widget.serverId}' : 'Input Data Lapangan'),
+        backgroundColor: _isMonitoringMode ? const Color(0xFF00695C) : const Color(0xFF1B5E20),
+        foregroundColor: Colors.white,
+      ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // --- PANEL GPS (Baru & Lebih Informatif) ---
-              Card(
-                color: _gpsColor.withOpacity(0.1),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  side: BorderSide(color: _gpsColor, width: 2),
-                  borderRadius: BorderRadius.circular(12)
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
+              // --- BANNER PUP (Plot Ukur Permanen) / PEMANTAUAN PERTAMA ---
+              if (_isMonitoringMode)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2F1),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFF80CBC4), width: 1.2),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.nature_people_rounded, color: Color(0xFF004D40), size: 22),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              "Plot Ukur Permanen (PUP) #${widget.serverId}",
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF004D40), fontSize: 15),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFB2DFDB),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              "SESI #${(_monitoringHistory.isNotEmpty ? _monitoringHistory.length : 1) + 1}",
+                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF004D40)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        "Pohon ini sudah terdaftar (Pemantauan #1 selesai). Koordinat, lokasi, dan jenis pohon terkunci. Silakan perbarui kondisi, ambil foto ulang pertumbuhan, dan tuliskan catatan berkala (Timeseries).",
+                        style: TextStyle(fontSize: 12, color: Color(0xFF004D40), height: 1.35),
+                      ),
+                    ],
+                  ),
+                )
+              else if (widget.serverId != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFF6EE7B7), width: 1.2),
+                  ),
                   child: Row(
                     children: [
-                      Icon(Icons.satellite_alt, color: _gpsColor, size: 36),
-                      const SizedBox(width: 12),
+                      const Icon(Icons.qr_code_2_rounded, color: Color(0xFF047857), size: 26),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(_gpsStatusText, style: TextStyle(fontWeight: FontWeight.bold, color: _gpsColor, fontSize: 16)),
-                            if (_finalPosition != null)
-                              Text("Lat: ${_finalPosition!.latitude.toStringAsFixed(6)}\nLng: ${_finalPosition!.longitude.toStringAsFixed(6)}", style: const TextStyle(fontSize: 12)),
-                            Text("Sinyal Mentah: ${_currentRawAccuracy.toStringAsFixed(1)}m", style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                            Text(
+                              "QR Blanko #${widget.serverId} • Pemantauan Pertama (Sesi #1)",
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF065F46), fontSize: 13.5),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              "Pengisian pertama QR Blanko ini otomatis tercatat sebagai Sesi Pemantauan #1 (Tanam Awal).",
+                              style: TextStyle(fontSize: 11.5, color: Color(0xFF047857)),
+                            ),
                           ],
                         ),
                       ),
-                      // Tombol Kunci Manual
-                      IconButton(
-                        onPressed: _toggleLock,
-                        icon: Icon(_isLocked ? Icons.lock : Icons.lock_open, color: _isLocked ? Colors.blue : Colors.grey, size: 30),
-                        tooltip: _isLocked ? "Buka Kunci (Cari Ulang)" : "Kunci Posisi Ini",
-                      )
+                    ],
+                  ),
+                ),
+
+              // --- PANEL LOKASI & KOORDINAT ---
+              if (_isMonitoringMode)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  shape: RoundedRectangleBorder(
+                    side: const BorderSide(color: Color(0xFF4DB6AC), width: 1.2),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.lock_rounded, color: Color(0xFF00796B), size: 20),
+                            const SizedBox(width: 8),
+                            const Text("Identitas Terkunci (PUP)", style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF00796B), fontSize: 15)),
+                            const Spacer(),
+                            if (_existingGeotag != null)
+                              Text(
+                                "Didaftar: ${_existingGeotag!.timestamp.split('T').first}",
+                                style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w500),
+                              ),
+                          ],
+                        ),
+                        const Divider(height: 20),
+                        Row(
+                          children: [
+                            const Icon(Icons.place_rounded, size: 18, color: Color(0xFF546E7A)),
+                            const SizedBox(width: 8),
+                            const Text("Lokasi:", style: TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(_selectedLocation ?? '-', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1F2937))),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(Icons.forest_rounded, size: 18, color: Color(0xFF2E7D32)),
+                            const SizedBox(width: 8),
+                            const Text("Jenis Pohon:", style: TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(_itemType ?? '-', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1F2937))),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(Icons.my_location_rounded, size: 18, color: Color(0xFF00897B)),
+                            const SizedBox(width: 8),
+                            const Text("Koordinat:", style: TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                _finalPosition != null
+                                    ? "${_finalPosition!.latitude.toStringAsFixed(6)}, ${_finalPosition!.longitude.toStringAsFixed(6)}"
+                                    : "-",
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1F2937)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                // --- PANEL GPS (Pohon Baru) ---
+                Card(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  color: _gpsColor.withOpacity(0.08),
+                  shape: RoundedRectangleBorder(
+                    side: BorderSide(color: _gpsColor, width: 1.5),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: _gpsColor.withOpacity(0.18),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.satellite_alt_rounded, color: _gpsColor, size: 28),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_gpsStatusText, style: TextStyle(fontWeight: FontWeight.bold, color: _gpsColor, fontSize: 15)),
+                              const SizedBox(height: 3),
+                              if (_finalPosition != null)
+                                Text(
+                                  "${_finalPosition!.latitude.toStringAsFixed(6)}, ${_finalPosition!.longitude.toStringAsFixed(6)}",
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1F2937)),
+                                ),
+                              Text("Sinyal Mentah: ${_currentRawAccuracy.toStringAsFixed(1)}m", style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280))),
+                            ],
+                          ),
+                        ),
+                        // Tombol Kunci Manual
+                        IconButton(
+                          onPressed: _toggleLock,
+                          icon: Icon(
+                            _isLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                            color: _isLocked ? const Color(0xFF2E7D32) : Colors.grey.shade400,
+                            size: 28,
+                          ),
+                          tooltip: _isLocked ? "Buka Kunci (Cari Ulang)" : "Kunci Posisi Ini",
+                        )
+                      ],
+                    ),
+                  ),
+                ),
+
+              // --- FORM INPUT DROPDOWN LOKASI & JENIS POHON (Hanya untuk Pohon Baru) ---
+              if (!_isMonitoringMode) ...[
+                Card(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.nature_rounded, color: Color(0xFF2E7D32), size: 20),
+                            SizedBox(width: 8),
+                            Text('Spesimen & Wilayah', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1F2937))),
+                          ],
+                        ),
+                        const Divider(height: 20),
+                        DropdownButtonFormField<String>(
+                          value: _selectedLocation,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: _lockedProjectLocation != null
+                                ? 'Lokasi Penanaman (Default Project #${widget.projectId})'
+                                : 'Lokasi / Blok Penanaman',
+                            prefixIcon: const Icon(
+                              Icons.place_outlined,
+                              color: Color(0xFF2E7D32),
+                            ),
+                            helperText: _lockedProjectLocation != null
+                                ? 'Default sesuai Project #${widget.projectId} • Dapat disesuaikan dengan lokasi di Group Project'
+                                : null,
+                            helperStyle: const TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.w600, fontSize: 11),
+                          ),
+                          items: _locations.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                          onChanged: (v) => setState(() => _selectedLocation = v),
+                          validator: (v) => v == null ? 'Wajib diisi' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        DropdownButtonFormField<String>(
+                          value: _itemType,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Jenis Pohon', prefixIcon: Icon(Icons.forest_outlined, color: Color(0xFF2E7D32))),
+                          items: _treeTypes.map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(),
+                          onChanged: (v) => setState(() => _itemType = v),
+                          validator: (v) => v == null ? 'Wajib diisi' : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+
+              // --- FORM KONDISI & CATATAN PERTUMBUHAN (Fokus Data Pohon, Tanpa Input Nama Petugas) ---
+              Card(
+                margin: const EdgeInsets.only(bottom: 16),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.monitor_heart_outlined, color: _isMonitoringMode ? const Color(0xFF00796B) : const Color(0xFF2E7D32), size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            _isMonitoringMode ? 'Update Pertumbuhan & Catatan' : 'Ukuran, Kondisi & Catatan Pohon',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1F2937)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _heightController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: InputDecoration(
+                                labelText: _isMonitoringMode ? 'Tinggi (cm) *' : 'Tinggi (cm)',
+                                prefixIcon: const Icon(Icons.height_rounded),
+                              ),
+                              validator: (v) {
+                                final t = (v ?? '').trim().replaceAll(',', '.');
+                                if (t.isEmpty) return _isMonitoringMode ? 'Wajib' : null;
+                                final n = double.tryParse(t);
+                                if (n == null || n <= 0 || n > 6000) return 'Tidak valid';
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _diameterController,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: InputDecoration(
+                                labelText: _isMonitoringMode ? 'Diameter (cm) *' : 'Diameter (cm)',
+                                prefixIcon: const Icon(Icons.straighten_rounded),
+                              ),
+                              validator: (v) {
+                                final t = (v ?? '').trim().replaceAll(',', '.');
+                                if (t.isEmpty) return _isMonitoringMode ? 'Wajib' : null;
+                                final n = double.tryParse(t);
+                                if (n == null || n <= 0 || n > 500) return 'Tidak valid';
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: DropdownButtonFormField<String>(
+                              value: _condition,
+                              decoration: InputDecoration(
+                                labelText: _isMonitoringMode ? 'Kondisi Terkini' : 'Kondisi',
+                              ),
+                              items: _conditions.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                              onChanged: (v) => setState(() { if (v != null) _condition = v; }),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 3,
+                            child: TextFormField(
+                              controller: _detailsController,
+                              decoration: InputDecoration(
+                                labelText: _isMonitoringMode ? 'Catatan Pertumbuhan' : 'Detail/Keterangan',
+                                hintText: _isMonitoringMode ? 'Opsional: daun kering, dimakan hama, dll' : 'Keterangan tambahan',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
 
-              // --- FORM INPUT ---
-              DropdownButtonFormField<String>(
-                value: _selectedLocation,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Lokasi / Blok', border: OutlineInputBorder()),
-                items: _locations.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                onChanged: (v) => setState(() => _selectedLocation = v),
-                validator: (v) => v == null ? 'Wajib diisi' : null,
-              ),
-              const SizedBox(height: 12),
-              
-              DropdownButtonFormField<String>(
-                value: _itemType,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Jenis Pohon', border: OutlineInputBorder()),
-                items: _treeTypes.map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(),
-                onChanged: (v) => setState(() => _itemType = v),
-                validator: (v) => v == null ? 'Wajib diisi' : null,
-              ),
-              const SizedBox(height: 12),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: _condition,
-                      decoration: const InputDecoration(labelText: 'Kondisi', border: OutlineInputBorder()),
-                      items: _conditions.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                      onChanged: (v) => setState(() { if (v != null) _condition = v; }),
-                    ),
+              // --- RIWAYAT PERTUMBUHAN TIMESERIES (Jika ada catatan sebelumnya) ---
+              if (_isMonitoringMode && _monitoringHistory.isNotEmpty) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2F1),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFF80CBC4)),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _detailsController,
-                      decoration: const InputDecoration(labelText: 'Detail/Ket', border: OutlineInputBorder()),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // --- TOMBOL AKSI ---
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      // Hanya bisa foto jika sudah dapat koordinat
-                      onPressed: _finalPosition == null ? null : _takePhoto,
-                      icon: const Icon(Icons.camera_alt),
-                      label: Text(_photoPath == null ? 'Ambil Foto' : 'Foto Ulang'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _photoPath == null ? Colors.blue : Colors.orange,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Theme(
+                    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      initiallyExpanded: false,
+                      tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                      leading: const Icon(Icons.history_rounded, color: Color(0xFF00796B)),
+                      title: Text(
+                        "Riwayat Pertumbuhan (${_monitoringHistory.length} Sesi)",
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF004D40)),
                       ),
+                      children: _monitoringHistory.asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final h = entry.value;
+                        final sessionNo = _monitoringHistory.length - idx;
+                        final sessionLabel = sessionNo == 1
+                            ? 'Pemantauan #1 (Tanam Awal)'
+                            : 'Pemantauan #$sessionNo';
+                        final dateStr = h.timestamp.split('T').first;
+                        Color condColor = h.condition.toLowerCase() == 'hidup'
+                            ? const Color(0xFF16A34A)
+                            : (h.condition.toLowerCase() == 'merana' ? const Color(0xFFD97706) : const Color(0xFFDC2626));
+                        return Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFB2DFDB)),
+                          ),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 14,
+                                backgroundColor: condColor.withOpacity(0.15),
+                                child: Text(
+                                  h.condition.isNotEmpty ? h.condition.substring(0, 1) : '-',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: condColor),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text("$sessionLabel • $dateStr • ${h.condition}${h.officerName.isNotEmpty ? ' • ${h.officerName}' : ''}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1F2937))),
+                                    if (h.heightCm != null || h.diameterCm != null)
+                                      Text(
+                                        [
+                                          if (h.heightCm != null) 'Tinggi ${h.heightCm!.toStringAsFixed(h.heightCm! % 1 == 0 ? 0 : 1)} cm',
+                                          if (h.diameterCm != null) 'Diameter ${h.diameterCm!.toStringAsFixed(h.diameterCm! % 1 == 0 ? 0 : 1)} cm',
+                                        ].join(' • '),
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF00695C)),
+                                      ),
+                                    if (h.details.isNotEmpty)
+                                      Text(h.details, style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563))),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ),
-                ],
-              ),
-              
-              if (_photoPath != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 8),
-                  child: Text("✅ Foto tersimpan: ...${_photoPath!.split('/').last}", 
-                    style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
                 ),
+              ],
 
+              // --- FOTO WATERMARK SECTION (WITH LIVE THUMBNAIL PREVIEW) ---
+              Card(
+                margin: const EdgeInsets.only(bottom: 20),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.photo_camera_rounded, color: Color(0xFF2E7D32), size: 20),
+                          SizedBox(width: 8),
+                          Text(
+                            'Foto Ber-Watermark GPS',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1F2937)),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 20),
+                      if (_photoPath != null && File(_photoPath!).existsSync()) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Stack(
+                            alignment: Alignment.bottomLeft,
+                            children: [
+                              Image.file(
+                                File(_photoPath!),
+                                width: double.infinity,
+                                height: 190,
+                                fit: BoxFit.cover,
+                              ),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(8),
+                                color: Colors.black.withOpacity(0.65),
+                                child: Text(
+                                  '✓ Watermark GPS otomatis tercantum pada foto',
+                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: _finalPosition == null ? null : _takePhoto,
+                          icon: Icon(
+                            _photoPath == null ? Icons.camera_alt_rounded : Icons.refresh_rounded,
+                            color: _isMonitoringMode ? const Color(0xFF00796B) : const Color(0xFF2E7D32),
+                          ),
+                          label: Text(
+                            _photoPath == null
+                                ? (_isMonitoringMode ? 'Ambil Foto Pertumbuhan' : 'Ambil Foto Geotag')
+                                : 'Ambil Ulang Foto',
+                            style: TextStyle(
+                              color: _isMonitoringMode ? const Color(0xFF00796B) : const Color(0xFF2E7D32),
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: _isMonitoringMode ? const Color(0xFF00796B) : const Color(0xFF2E7D32),
+                              width: 1.5,
+                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // --- TOMBOL SIMPAN ---
+              SizedBox(
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: (_finalPosition != null) ? _saveData : null,
+                  icon: const Icon(Icons.check_circle_rounded),
+                  label: Text(
+                    _isMonitoringMode ? 'SIMPAN PEMANTAUAN (TIMESERIES)' : 'SIMPAN DATA GEOTAG',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, letterSpacing: 0.3),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _isMonitoringMode ? const Color(0xFF00695C) : const Color(0xFF2E7D32),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    elevation: 2,
+                  ),
+                ),
+              ),
               const SizedBox(height: 16),
-
-              ElevatedButton.icon(
-                // Tombol simpan hanya aktif jika lokasi & foto (opsional) ada
-                onPressed: (_finalPosition != null) ? _saveData : null,
-                icon: const Icon(Icons.save),
-                label: const Text('SIMPAN DATA'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green.shade700,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-              ),
             ],
           ),
         ),

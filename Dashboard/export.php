@@ -29,13 +29,38 @@ if (empty($selected_ids)) {
     die("Tidak ada Geotag yang dipilih untuk diekspor.");
 }
 
-$placeholders = implode(',', array_fill(0, count($selected_ids), '?'));
+$proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443)) ? "https://" : "http://";
+$host = $_SERVER['HTTP_HOST'] ?? 'seedloc.my.id';
+$photo_base_url = $proto . $host . '/api/';
 
-// Ambil data dari database berdasarkan ID yang dipilih
-$sql = "SELECT id, projectId, latitude, longitude, locationName, timestamp, itemType, `condition`, details, photoPath, isSynced, deviceId FROM geotags WHERE id IN ($placeholders) ORDER BY id DESC";
+$geoIds = [];
+$monIds = [];
+foreach ($selected_ids as $val) {
+    $val = trim((string)$val);
+    if (strpos($val, 'm_') === 0) $monIds[] = (int)substr($val, 2);
+    else $geoIds[] = (int)ltrim($val, 'g_');
+}
 
+$unionParts = [];
+$params = [];
+if (!empty($geoIds)) {
+    $phG = implode(',', array_fill(0, count($geoIds), '?'));
+    $unionParts[] = "SELECT CONCAT('G-', g.id) AS id, 'Tanam Awal' AS entry_type, COALESCE(qb.id, '-') AS qrId, g.id AS geotag_id, g.projectId, COALESCE(p.officers, '-') AS officers, g.latitude, g.longitude, g.locationName, g.timestamp, g.itemType, g.condition, g.details, g.photoPath, g.deviceId FROM geotags g LEFT JOIN projects p ON g.projectId = p.projectId LEFT JOIN qr_blanks qb ON qb.geotagId = g.id WHERE g.id IN ($phG)";
+    $params = array_merge($params, $geoIds);
+}
+if (!empty($monIds)) {
+    $phM = implode(',', array_fill(0, count($monIds), '?'));
+    $unionParts[] = "SELECT CONCAT('M-', m.id) AS id, 'Monitoring' AS entry_type, COALESCE(m.qrId, '-') AS qrId, m.geotagId AS geotag_id, m.projectId, COALESCE(p.officers, '-') AS officers, COALESCE(m.latitude, g.latitude) AS latitude, COALESCE(m.longitude, g.longitude) AS longitude, COALESCE(g.locationName, p.locationName, '-') AS locationName, m.timestamp, COALESCE(g.itemType, 'Pohon') AS itemType, COALESCE(m.condition, g.condition, '-') AS condition, m.details, m.photoPath, m.deviceId FROM monitoring_logs m LEFT JOIN geotags g ON m.geotagId = g.id LEFT JOIN projects p ON m.projectId = p.projectId WHERE m.id IN ($phM)";
+    $params = array_merge($params, $monIds);
+}
+
+if (empty($unionParts)) {
+    die("Tidak ada data valid yang dipilih.");
+}
+
+$sql = implode(" UNION ALL ", $unionParts) . " ORDER BY timestamp DESC, id DESC";
 $stmt = $conn->prepare($sql);
-$stmt->execute($selected_ids);
+$stmt->execute($params);
 $geotags = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 if (empty($geotags)) {
@@ -52,14 +77,16 @@ header('Pragma: no-cache');
 header('Expires: 0');
 
 $output = fopen('php://output', 'w');
-
-// URL dasar untuk foto
-$photo_base_url = 'https://seedloc.my.id/api/';
+fputs($output, "\xEF\xBB\xBF"); // BOM UTF-8
 
 // Menulis header kolom CSV
 fputcsv($output, [
     'ID', 
+    'Tipe Entri',
+    'QR Code',
+    'ID Bibit Asal',
     'Project ID', 
+    'Petugas',
     'Latitude', 
     'Longitude', 
     'Location Name', 
@@ -67,8 +94,7 @@ fputcsv($output, [
     'Item Type', 
     'Condition', 
     'Details', 
-    'Photo Path (Full URL)', // Diubah agar URL lengkap
-    'Is Synced',
+    'Photo Path (Full URL)',
     'Device ID'
 ]);
 
@@ -81,7 +107,6 @@ foreach ($geotags as $row) {
         $row['photoPath'] = $photo_base_url . $photo_path; 
     }
     
-    // Konversi array asosiatif menjadi indexed array untuk fputcsv
     fputcsv($output, array_values($row));
 }
 

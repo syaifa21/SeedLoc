@@ -25,25 +25,25 @@ Aplikasi SeedLoc menggunakan **OpenStreetMap (OSM)** yang:
 - Pan/drag untuk menjelajah peta
 - Tombol "Pusatkan ke Lokasi Saya" untuk kembali ke posisi Anda
 
-### 4. **Offline Capability**
-- Tiles peta otomatis di-cache saat online
-- Saat offline, tiles yang sudah di-cache tetap muncul
-- Indikator "Offline Ready" di pojok kanan atas
+### 4. **Offline Capability & Unduh Otomatis 15 KM**
+- **Unduh Otomatis 15 KM (1-Click Download)**: Cukup tekan tombol download di menu Peta atau Pengaturan, aplikasi akan otomatis mendownload seluruh tile area survei dalam radius 15 km (~900 km²).
+- **Auto-Cache**: Tiles peta yang pernah dilihat otomatis di-cache saat online.
+- **Watermark Stamping Otomatis**: Foto watermarking di lapangan langsung menggunakan tile offline atau fallback otomatis ke Peta Topografi GIS Terrain tanpa pernah blank.
 
-## Cara Menggunakan Fitur Offline
+## Cara Menggunakan Fitur Unduh Peta Offline (15 KM)
 
-### Persiapan (Saat Online):
-1. Buka aplikasi dan masuk ke tab **"Peta"**
-2. Tunggu peta selesai loading
-3. **Zoom in dan zoom out** di area yang akan Anda gunakan
-4. **Pan/geser** peta ke berbagai arah untuk memuat tiles
-5. Semakin banyak area yang Anda lihat, semakin banyak yang ter-cache
+### Sebelum Berangkat ke Hutan (Masih Ada WiFi/Sinyal):
+1. **Cara 1 (Dari Layar Peta):**
+   - Buka tab **Peta**.
+   - Tekan icon **Unduh Peta Offline** (icon awan panah bawah di kanan atas).
+   - Tekan tombol **Mulai Unduh 15 km**. Tunggu hingga progress 100% selesai.
+2. **Cara 2 (Dari Layar Pengaturan):**
+   - Buka menu **Pengaturan & Info**.
+   - Di bagian kartu **Peta Offline Lapangan (15 km)**, tekan tombol **Unduh Peta Offline (15 km)**.
 
-### Penggunaan Offline:
-1. Matikan koneksi internet
-2. Buka tab "Peta"
-3. Area yang sudah pernah dilihat akan tetap muncul
-4. Lokasi GPS tetap berfungsi tanpa internet
+### Saat Berada di Hutan (Offline Total):
+1. Buka tab **Peta**. Seluruh area dalam radius 15 km langsung terbuka lengkap dengan jalan, kontur, sungai, dan posisi GPS tanpa perlu internet.
+2. Setiap kali memotret pohon, mini-map di pojok foto otomatis memakai peta detail offline tersebut!
 
 ## Tips & Trik
 

@@ -11,36 +11,60 @@ $page = (int)($_GET['page'] ?? 1);
 $per_page = 100; 
 if ($page < 1) $page = 1;
 
-// --- 1. DASHBOARD (Dioptimalkan & Multi-Tenant Grup) ---
-if ($action === 'dashboard') {
-    // Cek apakah tabel project_groups sudah ada (cegah error sebelum migrasi)
-    $has_groups = false;
-    try {
-        $pdo->query("SELECT 1 FROM project_groups LIMIT 1");
-        $has_groups = true;
-    } catch (Exception $e) {}
-
-    if ($has_groups) {
-        // Ambil daftar grup untuk menu dropdown
-        $project_groups = $pdo->query("SELECT * FROM project_groups ORDER BY id DESC")->fetchAll();
-    } else {
-        $project_groups = [];
+// Cek apakah tabel project_groups sudah ada
+$has_groups = false;
+try {
+    $pdo->query("SELECT 1 FROM project_groups LIMIT 1");
+    $has_groups = true;
+    
+    // AUTO-MIGRATE: dicek sekali per sesi saja (sebelumnya SHOW COLUMNS tiap request)
+    if (empty($_SESSION['groupId_checked'])) {
+        try {
+            $check_col = $pdo->query("SHOW COLUMNS FROM projects LIKE 'groupId'");
+            if ($check_col->rowCount() == 0) {
+                $res = $pdo->exec("ALTER TABLE projects ADD COLUMN groupId INT NULL");
+                if ($res === false) {
+                    $_SESSION['swal_error'] = "Gagal auto-migrate: " . print_r($pdo->errorInfo(), true);
+                }
+            }
+            $_SESSION['groupId_checked'] = true;
+        } catch (Exception $e) {
+            $_SESSION['swal_error'] = "Exception auto-migrate: " . $e->getMessage();
+        }
     }
     
+} catch (Exception $e) {}
+
+if ($has_groups) {
+    // Ambil daftar grup manual untuk dropdown global
+    $project_groups = $pdo->query("SELECT * FROM project_groups ORDER BY id DESC")->fetchAll();
+} else {
+    $project_groups = [];
+}
+
+// --- 1. DASHBOARD (Group by Manual groupId) ---
+if ($action === 'dashboard') {
     $selected_group = $_GET['groupId'] ?? '';
     
-    // Hanya jalankan query berat jika grup sudah dipilih (biar enteng)
+    // Hanya jalankan query berat jika Grup sudah dipilih
     if ($selected_group !== '' && $has_groups) {
-        $gid = (int)$selected_group;
-        $g_projects = $pdo->query("SELECT projectId FROM projects WHERE groupId = $gid")->fetchAll(PDO::FETCH_COLUMN);
-        
-        if (!empty($g_projects)) {
-            $in_clause = implode(',', $g_projects);
-            $w = "WHERE projectId IN ($in_clause)";
-            $w_and = "AND projectId IN ($in_clause)";
+        $start_date = $_GET['start_date'] ?? '';
+        $end_date = $_GET['end_date'] ?? '';
+        $date_filter = "";
+        $date_and = "";
+        if (!empty($start_date) && !empty($end_date)) {
+            // Rentang timestamp (bisa memakai index), bukan DATE(timestamp)
+            $sd = $pdo->quote($start_date); $ed = $pdo->quote($end_date);
+            $date_filter = " timestamp >= $sd AND timestamp < DATE_ADD($ed, INTERVAL 1 DAY) ";
+            $date_and = " AND $date_filter ";
+        }
+
+        if ($selected_group === 'all') {
+            $w = $date_filter ? "WHERE $date_filter" : "";
+            $w_and = $date_and;
 
             $stats['geotags'] = $pdo->query("SELECT COUNT(id) FROM geotags $w")->fetchColumn();
-            $stats['projects'] = count($g_projects);
+            $stats['projects'] = $pdo->query("SELECT COUNT(projectId) FROM projects")->fetchColumn();
             
             $stats['cond'] = $pdo->query("SELECT `condition`, COUNT(id) FROM geotags $w GROUP BY `condition`")->fetchAll(PDO::FETCH_KEY_PAIR);
             $stats['daily'] = $pdo->query("SELECT DATE(timestamp), COUNT(id) FROM geotags WHERE timestamp >= DATE(NOW()) - INTERVAL 7 DAY $w_and GROUP BY DATE(timestamp)")->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -49,14 +73,37 @@ if ($action === 'dashboard') {
             $sql_officers = "SELECT p.officers, COUNT(g.id) as total 
                              FROM projects p 
                              JOIN geotags g ON p.projectId = g.projectId 
-                             WHERE p.officers IS NOT NULL AND p.officers != '' AND g.projectId IN ($in_clause)
+                             WHERE p.officers IS NOT NULL AND p.officers != '' $w_and
                              GROUP BY p.officers 
                              ORDER BY total DESC LIMIT 100"; 
             $stats['officer_stats'] = $pdo->query($sql_officers)->fetchAll();
         } else {
-            // Grup ada tapi belum punya project
-            $stats['geotags'] = 0; $stats['projects'] = 0;
-            $stats['cond'] = []; $stats['daily'] = []; $stats['loc_stats'] = []; $stats['officer_stats'] = [];
+            $gid = (int)$selected_group;
+            $g_projects = $pdo->query("SELECT projectId FROM projects WHERE groupId = $gid")->fetchAll(PDO::FETCH_COLUMN);
+            
+            if (!empty($g_projects)) {
+                $in_clause = implode(',', $g_projects);
+                $w = "WHERE projectId IN ($in_clause) $date_and";
+                $w_and = "AND projectId IN ($in_clause) $date_and";
+
+                $stats['geotags'] = $pdo->query("SELECT COUNT(id) FROM geotags $w")->fetchColumn();
+                $stats['projects'] = count($g_projects);
+                
+                $stats['cond'] = $pdo->query("SELECT `condition`, COUNT(id) FROM geotags $w GROUP BY `condition`")->fetchAll(PDO::FETCH_KEY_PAIR);
+                $stats['daily'] = $pdo->query("SELECT DATE(timestamp), COUNT(id) FROM geotags WHERE timestamp >= DATE(NOW()) - INTERVAL 7 DAY $w_and GROUP BY DATE(timestamp)")->fetchAll(PDO::FETCH_KEY_PAIR);
+                $stats['loc_stats'] = $pdo->query("SELECT locationName, COUNT(id) FROM geotags $w GROUP BY locationName ORDER BY COUNT(id) DESC ")->fetchAll(PDO::FETCH_KEY_PAIR);
+                
+                $sql_officers = "SELECT p.officers, COUNT(g.id) as total 
+                                 FROM projects p 
+                                 JOIN geotags g ON p.projectId = g.projectId 
+                                 WHERE p.officers IS NOT NULL AND p.officers != '' AND g.projectId IN ($in_clause) $date_and
+                                 GROUP BY p.officers 
+                                 ORDER BY total DESC LIMIT 100"; 
+                $stats['officer_stats'] = $pdo->query($sql_officers)->fetchAll();
+            } else {
+                $stats['geotags'] = 0; $stats['projects'] = 0;
+                $stats['cond'] = []; $stats['daily'] = []; $stats['loc_stats'] = []; $stats['officer_stats'] = [];
+            }
         }
     }
 }
@@ -70,8 +117,14 @@ elseif ($action === 'monitor') {
         if (json_last_error() === JSON_ERROR_NONE) $target_config = $json;
     }
 
+    $w_mon = "";
+    if (!empty($_GET['groupId']) && $_GET['groupId'] != 'all' && $has_groups) {
+        $gid = (int)$_GET['groupId'];
+        $w_mon = "WHERE projectId IN (SELECT projectId FROM projects WHERE groupId = $gid)";
+    }
+
     // Ambil data realisasi dari database (Grouping)
-    $raw_monitor = $pdo->query("SELECT locationName, itemType, COUNT(id) as total FROM geotags GROUP BY locationName, itemType")->fetchAll();
+    $raw_monitor = $pdo->query("SELECT locationName, itemType, COUNT(id) as total FROM geotags $w_mon GROUP BY locationName, itemType")->fetchAll();
     $real_data = [];
 
     // Proses pencocokan data real dengan target
@@ -112,6 +165,27 @@ elseif ($action === 'monitor') {
     }
 }
 
+// --- MANAJEMEN GRUP ---
+elseif ($action == 'groups') {
+    $unassigned_projects = [];
+    $all_projects = [];
+    try {
+        if ($has_groups) {
+            $unassigned_projects = $pdo->query("SELECT projectId, activityName FROM projects WHERE groupId IS NULL ORDER BY projectId DESC")->fetchAll(PDO::FETCH_ASSOC);
+            $all_projects = $pdo->query("SELECT projectId, activityName FROM projects ORDER BY projectId DESC")->fetchAll(PDO::FETCH_ASSOC);
+            
+            foreach ($project_groups as &$g) {
+                $g['projects'] = $pdo->query("SELECT projectId, activityName FROM projects WHERE groupId = " . (int)$g['id'])->fetchAll(PDO::FETCH_ASSOC);
+            }
+            unset($g); // BREAK THE REFERENCE BUG
+        }
+    } catch (Exception $e) {
+        if(!isset($_SESSION['swal_error'])) {
+            $_SESSION['swal_error'] = "Error loading group projects: " . $e->getMessage();
+        }
+    }
+}
+
 // --- 3. LIST DATA, USERS & MAP ---
 elseif (in_array($action, ['list', 'gallery', 'map', 'users'])) {
     
@@ -121,17 +195,7 @@ elseif (in_array($action, ['list', 'gallery', 'map', 'users'])) {
     
     // --- QUERY KHUSUS PETA (SHOW ALL) ---
     elseif ($action == 'map') {
-        $has_groups = false;
-        try {
-            $pdo->query("SELECT 1 FROM project_groups LIMIT 1");
-            $has_groups = true;
-        } catch (Exception $e) {}
-
-        if ($has_groups) {
-            $project_groups = $pdo->query("SELECT * FROM project_groups ORDER BY id DESC")->fetchAll();
-        } else {
-            $project_groups = [];
-        }
+        // Grouping sudah ditangani oleh functions.php (buildWhere)
         
         list($where, $p) = buildWhere('geotags', $pdo);
         $w_sql = $where ? "WHERE ".implode(' AND ', $where) : "";
@@ -163,57 +227,35 @@ elseif (in_array($action, ['list', 'gallery', 'map', 'users'])) {
         $offset = ($page - 1) * $per_page;
 
         if ($table == 'geotags') {
+            $base_sql = get_unified_geotags_base_sql($pdo);
             // Hitung total baris untuk pagination
-            $count_sql = empty($where) ? "SELECT COUNT(id) FROM geotags" : "SELECT COUNT(geotags.id) FROM geotags LEFT JOIN projects ON geotags.projectId = projects.projectId $w_sql";
+            $count_sql = "SELECT COUNT(*) FROM $base_sql AS geotags LEFT JOIN projects ON geotags.projectId = projects.projectId $w_sql";
             $stmt = $pdo->prepare($count_sql);
             if(!empty($where)) $stmt->execute($p); else $stmt->execute();
             $total_rows = $stmt->fetchColumn();
 
             // Ambil data halaman aktif
-            $sql = "SELECT geotags.id, geotags.projectId, geotags.itemType, geotags.locationName, geotags.latitude, geotags.longitude, 
-                           geotags.timestamp, geotags.condition, geotags.photoPath, geotags.details, 
-                           projects.officers 
-                    FROM geotags 
+            $sql = "SELECT geotags.*, projects.officers 
+                    FROM $base_sql AS geotags 
                     LEFT JOIN projects ON geotags.projectId = projects.projectId 
                     $w_sql 
-                    ORDER BY geotags.id DESC 
+                    ORDER BY geotags.timestamp DESC, geotags.raw_id DESC 
                     LIMIT $per_page OFFSET $offset";
             
             $stmt = $pdo->prepare($sql); $stmt->execute($p); $list_data = $stmt->fetchAll();
             
             // Dropdown filter project
-            if ($action === 'list') $projects_list = $pdo->query("SELECT projectId, locationName FROM projects ORDER BY projectId DESC LIMIT 100")->fetchAll();
+            if ($action === 'list') $projects_list = $pdo->query("SELECT p.projectId, p.locationName, p.activityName, p.groupId, pg.name AS groupName FROM projects p LEFT JOIN project_groups pg ON pg.id = p.groupId ORDER BY p.projectId DESC LIMIT 100")->fetchAll();
 
         } 
         // --- DAFTAR LIST (Data Projects) ---
         elseif ($action == 'list' && $table == 'projects') {
-            $has_groups = false;
-            try {
-                $pdo->query("SELECT 1 FROM project_groups LIMIT 1");
-                $has_groups = true;
-            } catch (Exception $e) {}
-
             if ($has_groups) {
                 $sql = "SELECT projects.*, project_groups.name as groupName FROM projects LEFT JOIN project_groups ON projects.groupId = project_groups.id ORDER BY projectId DESC";
             } else {
                 $sql = "SELECT * FROM projects ORDER BY projectId DESC";
             }
             $list_data = $pdo->query($sql)->fetchAll();
-        }
-        // --- MANAJEMEN GRUP ---
-        elseif ($action == 'groups') {
-            $project_groups = [];
-            $unassigned_projects = [];
-            try {
-                $project_groups = $pdo->query("SELECT * FROM project_groups ORDER BY id DESC")->fetchAll();
-                $unassigned_projects = $pdo->query("SELECT projectId, activityName FROM projects WHERE groupId IS NULL ORDER BY projectId DESC")->fetchAll();
-                
-                foreach ($project_groups as &$g) {
-                    $g['projects'] = $pdo->query("SELECT projectId, activityName FROM projects WHERE groupId = " . (int)$g['id'])->fetchAll();
-                }
-            } catch (Exception $e) {
-                // Tabel belum dibuat
-            }
         }
         else {
             // Logic umum untuk tabel lain (misal: projects)

@@ -40,15 +40,41 @@ $kml_file_path = $layer_dir . 'admin_layer.kml';
 $kml_url_path = 'admin_layer.kml'; // URL Relatif terhadap index.php
 
 // --- 2. LOAD METADATA ---
-$metadata_path = realpath(__DIR__ . '/..//api/metadata.php');
+$meta_candidates = [
+    __DIR__ . '/../../api/metadata.php',
+    __DIR__ . '/../api/metadata.php',
+    __DIR__ . '/api/metadata.php',
+    dirname(dirname(__DIR__)) . '/api/metadata.php',
+    dirname(__DIR__) . '/api/metadata.php'
+];
+$metadata_path = null;
+foreach ($meta_candidates as $cand) {
+    if (file_exists($cand)) {
+        $metadata_path = realpath($cand);
+        break;
+    }
+}
+
 if ($metadata_path && file_exists($metadata_path)) {
     $metadata = require $metadata_path;
     $tree_types = $metadata['treeTypes'] ?? [];
     $locations_list = $metadata['locations'] ?? [];
 } else {
-    $tree_types = ['Metadata File Not Found'];
-    $locations_list = ['Metadata File Not Found'];
+    $tree_types = [];
+    $locations_list = [];
 }
+
+if (isset($pdo) && $pdo) {
+    try {
+        $db_trees = $pdo->query("SELECT name FROM santi_metadata WHERE type = 'treeTypes' ORDER BY id ASC")->fetchAll(PDO::FETCH_COLUMN);
+        $db_locs = $pdo->query("SELECT name FROM santi_metadata WHERE type = 'locations' ORDER BY id ASC")->fetchAll(PDO::FETCH_COLUMN);
+        if (!empty($db_trees)) $tree_types = array_values(array_unique(array_merge($tree_types, $db_trees)));
+        if (!empty($db_locs)) $locations_list = array_values(array_unique(array_merge($locations_list, $db_locs)));
+    } catch(Exception $e) {}
+}
+
+if (empty($tree_types)) $tree_types = ['Puspa (Schima wallichii)', 'Saninten (Castanopsis argentea)', 'Lainnya'];
+if (empty($locations_list)) $locations_list = ['Sayangkaak', 'Simpangangin', 'Lainnya'];
 
 // --- CONTROLLER VARS ---
 $action = $_GET['action'] ?? 'dashboard';
@@ -65,4 +91,9 @@ if (!isset($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_by
 
 function require_auth() { if (!isset($_SESSION['auth']) || !$_SESSION['auth']) { header('Location: ?action=login'); exit; } }
 function is_admin() { return (isset($_SESSION['admin_role']) && $_SESSION['admin_role'] === 'Admin'); }
+
+// --- HELPER QR (satu file dengan API supaya rahasia/token QR selalu sama) ---
+foreach ([__DIR__ . '/../api/qr_helper.php', __DIR__ . '/../../api/qr_helper.php'] as $qr_helper_file) {
+    if (file_exists($qr_helper_file)) { require_once $qr_helper_file; break; }
+}
 ?>

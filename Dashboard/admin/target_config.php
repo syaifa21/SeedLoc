@@ -1,14 +1,22 @@
 <?php
 // target_config.php
 
-// 1. Cari & Load file metadata.php
-// Coba cari di folder yang sama atau folder api/
-$meta_file = __DIR__ . '/metadata.php';
-if (!file_exists($meta_file)) {
-    $meta_file = __DIR__ . '/api/metadata.php';
+$meta_candidates = [
+    __DIR__ . '/../../api/metadata.php',
+    __DIR__ . '/../api/metadata.php',
+    __DIR__ . '/api/metadata.php',
+    __DIR__ . '/metadata.php',
+    dirname(dirname(__DIR__)) . '/api/metadata.php',
+    dirname(__DIR__) . '/api/metadata.php'
+];
+$meta_file = null;
+foreach ($meta_candidates as $cand) {
+    if (file_exists($cand)) {
+        $meta_file = $cand;
+        break;
+    }
 }
-
-$metadata = file_exists($meta_file) ? require $meta_file : [];
+$metadata = ($meta_file && file_exists($meta_file)) ? require $meta_file : [];
 
 // Ambil daftar dari metadata
 $locations = $metadata['locations'] ?? [];

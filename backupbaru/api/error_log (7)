@@ -1,0 +1,229 @@
+[13-Nov-2025 02:16:42 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:42 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:45 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:45 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:45 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:45 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:46 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:46 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:46 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:46 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:47 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:16:47 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:25:04 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:25:04 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:25:05 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:25:05 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:25:09 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:25:09 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:32:38 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:32:38 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:43:44 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: projectId in /home/seedlocm/public_html/api/index.php on line 87
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: latitude in /home/seedlocm/public_html/api/index.php on line 88
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: longitude in /home/seedlocm/public_html/api/index.php on line 89
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: locationName in /home/seedlocm/public_html/api/index.php on line 90
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: timestamp in /home/seedlocm/public_html/api/index.php on line 91
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: itemType in /home/seedlocm/public_html/api/index.php on line 92
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: condition in /home/seedlocm/public_html/api/index.php on line 93
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: details in /home/seedlocm/public_html/api/index.php on line 94
+[13-Nov-2025 02:44:03 UTC] PHP Notice:  Undefined index: deviceId in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:44:03 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1048 Column 'projectId' cannot be null in /home/seedlocm/public_html/api/index.php:96
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(96): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 96
+[13-Nov-2025 02:45:00 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:78
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(78): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 78
+[13-Nov-2025 02:51:22 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:51:22 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:51:23 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:51:23 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:57:20 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:57:20 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:57:26 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:57:26 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:58:44 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:58:44 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:58:48 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[13-Nov-2025 02:58:48 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:140
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(140): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 140
+[14-Nov-2025 00:59:10 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:153
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(153): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 153
+[04-Dec-2025 07:44:26 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112
+[04-Dec-2025 07:44:31 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112
+[04-Dec-2025 07:44:45 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112
+[04-Dec-2025 07:44:52 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112
+[19-Dec-2025 02:19:07 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112
+[19-Dec-2025 02:21:35 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112
+[19-Dec-2025 02:22:17 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112
+[02-Jan-2026 09:48:37 UTC] PHP Fatal error:  Uncaught PDOException: SQLSTATE[23000]: Integrity constraint violation: 1452 Cannot add or update a child row: a foreign key constraint fails (`seedlocm_apk`.`geotags`, CONSTRAINT `geotags_ibfk_1` FOREIGN KEY (`projectId`) REFERENCES `projects` (`projectId`) ON DELETE CASCADE) in /home/seedlocm/public_html/api/index.php:112
+Stack trace:
+#0 /home/seedlocm/public_html/api/index.php(112): PDOStatement->execute(Array)
+#1 {main}
+  thrown in /home/seedlocm/public_html/api/index.php on line 112

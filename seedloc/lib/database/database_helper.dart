@@ -29,8 +29,65 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'seedloc.db');
     return await openDatabase(
       path,
-      version: 1,
+      version: 4,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
+    );
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('ALTER TABLE geotags ADD COLUMN serverId INTEGER');
+    }
+    if (oldVersion < 3) {
+      await db.execute('ALTER TABLE geotags ADD COLUMN qrToken TEXT');
+    }
+    if (oldVersion < 4) {
+      await db.execute('ALTER TABLE geotags ADD COLUMN heightCm REAL');
+      await db.execute('ALTER TABLE geotags ADD COLUMN diameterCm REAL');
+      await db.execute("ALTER TABLE geotags ADD COLUMN officerName TEXT DEFAULT ''");
+      await _createMonitoringHistory(db);
+    }
+  }
+
+  // Cache riwayat pengukuran semua petugas (hasil unduhan server) agar bisa dilihat offline
+  Future<void> _createMonitoringHistory(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS monitoring_history(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        projectId INTEGER,
+        serverId INTEGER,
+        timestamp TEXT,
+        condition TEXT,
+        details TEXT,
+        heightCm REAL,
+        diameterCm REAL,
+        officerName TEXT,
+        deviceId TEXT
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_mh_server ON monitoring_history(serverId)');
+  }
+
+  Future<void> replaceMonitoringHistory(int projectId, List<Map<String, dynamic>> rows) async {
+    Database db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('monitoring_history', where: 'projectId = ?', whereArgs: [projectId]);
+      final batch = txn.batch();
+      for (final r in rows) {
+        batch.insert('monitoring_history', r);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getRemoteHistoryByServerId(int serverId) async {
+    Database db = await database;
+    return await db.query(
+      'monitoring_history',
+      where: 'serverId = ?',
+      whereArgs: [serverId],
+      orderBy: 'timestamp DESC',
     );
   }
 
@@ -59,6 +116,11 @@ class DatabaseHelper {
         photoPath TEXT,
         isSynced INTEGER,
         deviceId TEXT,
+        serverId INTEGER,
+        qrToken TEXT,
+        heightCm REAL,
+        diameterCm REAL,
+        officerName TEXT DEFAULT '',
         FOREIGN KEY (projectId) REFERENCES projects (projectId)
       )
     ''');
@@ -66,6 +128,7 @@ class DatabaseHelper {
     // Create indexes for performance
     await db.execute('CREATE INDEX idx_projectId ON geotags(projectId)');
     await db.execute('CREATE INDEX idx_isSynced ON geotags(isSynced)');
+    await _createMonitoringHistory(db);
   }
 
   // Project operations
@@ -117,6 +180,62 @@ class DatabaseHelper {
     return List.generate(maps.length, (i) => Geotag.fromMap(maps[i]));
   }
 
+  // Ambil data pohon berdasarkan serverId (ID QR) untuk pemantauan offline PUP
+  Future<Geotag?> getGeotagByServerId(int serverId) async {
+    Database db = await database;
+    final List<Map<String, dynamic>> maps = await db.query(
+      'geotags',
+      where: 'serverId = ?',
+      whereArgs: [serverId],
+      orderBy: 'id ASC', // Data induk awal pohon
+      limit: 1,
+    );
+    if (maps.isNotEmpty) {
+      return Geotag.fromMap(maps.first);
+    }
+    return null;
+  }
+
+  // Ambil riwayat pemantauan pohon berdasarkan serverId (timeseries data)
+  Future<List<Geotag>> getGeotagHistoryByServerId(int serverId) async {
+    Database db = await database;
+    final List<Map<String, dynamic>> maps = await db.query(
+      'geotags',
+      where: 'serverId = ?',
+      whereArgs: [serverId],
+      orderBy: 'timestamp DESC',
+    );
+    return List.generate(maps.length, (i) => Geotag.fromMap(maps[i]));
+  }
+
+  // Simpan / update data pohon yang diunduh dari server untuk persiapan offline
+  Future<void> upsertDownloadedGeotag(Geotag geotag) async {
+    Database db = await database;
+    List<Map<String, dynamic>> existing = [];
+    if (geotag.serverId != null) {
+      existing = await db.query('geotags', where: 'serverId = ?', whereArgs: [geotag.serverId], limit: 1);
+    }
+    if (existing.isEmpty && geotag.id != null) {
+      existing = await db.query('geotags', where: 'id = ?', whereArgs: [geotag.id], limit: 1);
+    }
+
+    if (existing.isNotEmpty) {
+      int existingId = existing.first['id'] as int;
+      // Hanya update jika data lokal sudah tersinkron (tidak menimpa kerjaan lokal yang belum sync)
+      if (existing.first['isSynced'] == 1) {
+        Map<String, dynamic> data = geotag.toMap();
+        data['id'] = existingId;
+        data['isSynced'] = 1;
+        await db.update('geotags', data, where: 'id = ?', whereArgs: [existingId]);
+      }
+    } else {
+      Map<String, dynamic> data = geotag.toMap();
+      data.remove('id');
+      data['isSynced'] = 1;
+      await db.insert('geotags', data);
+    }
+  }
+
   Future<List<Geotag>> getUnsyncedGeotags() async {
     Database db = await database;
     final List<Map<String, dynamic>> maps = await db.query(
@@ -155,6 +274,7 @@ class DatabaseHelper {
   Future<void> clearAllData() async {
     Database db = await database;
     await db.delete('geotags');
+    await db.delete('monitoring_history');
     await db.delete('projects');
   }
 }

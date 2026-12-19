@@ -41,15 +41,39 @@ $kml_file_path = $upload_dir . 'admin_layer.kml';
 $kml_url_path = 'api/uploads/admin_layer.kml'; 
 
 // --- 2. LOAD METADATA ---
-$metadata_path = realpath(__DIR__ . '/api/metadata.php');
+$meta_candidates = [
+    __DIR__ . '/../api/metadata.php',
+    __DIR__ . '/api/metadata.php',
+    __DIR__ . '/../../api/metadata.php',
+    dirname(__DIR__) . '/api/metadata.php'
+];
+$metadata_path = null;
+foreach ($meta_candidates as $cand) {
+    if (file_exists($cand)) {
+        $metadata_path = realpath($cand);
+        break;
+    }
+}
 if ($metadata_path && file_exists($metadata_path)) {
     $metadata = require $metadata_path;
     $tree_types = $metadata['treeTypes'] ?? [];
     $locations_list = $metadata['locations'] ?? [];
 } else {
-    $tree_types = ['Metadata File Not Found'];
-    $locations_list = ['Metadata File Not Found'];
+    $tree_types = [];
+    $locations_list = [];
 }
+
+if (isset($pdo) && $pdo) {
+    try {
+        $db_trees = $pdo->query("SELECT name FROM santi_metadata WHERE type = 'treeTypes' ORDER BY id ASC")->fetchAll(PDO::FETCH_COLUMN);
+        $db_locs = $pdo->query("SELECT name FROM santi_metadata WHERE type = 'locations' ORDER BY id ASC")->fetchAll(PDO::FETCH_COLUMN);
+        if (!empty($db_trees)) $tree_types = array_values(array_unique(array_merge($tree_types, $db_trees)));
+        if (!empty($db_locs)) $locations_list = array_values(array_unique(array_merge($locations_list, $db_locs)));
+    } catch(Exception $e) {}
+}
+
+if (empty($tree_types)) $tree_types = ['Puspa (Schima wallichii)', 'Saninten (Castanopsis argentea)', 'Lainnya'];
+if (empty($locations_list)) $locations_list = ['Sayangkaak', 'Simpangangin', 'Lainnya'];
 
 // --- 3. HELPER FUNCTIONS ---
 function get_photo_url($path, $base) {

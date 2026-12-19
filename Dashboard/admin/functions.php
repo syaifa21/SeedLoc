@@ -10,7 +10,7 @@ function get_photo_url($path, $base) {
 function build_url($params = []) {
     $current = $_GET;
  
-    $reset_triggers = ['search', 'condition', 'projectId', 'locationName', 'itemType', 'has_photo', 'is_duplicate'];
+    $reset_triggers = ['search', 'condition', 'projectId', 'locationName', 'itemType', 'has_photo', 'is_duplicate', 'entry_type'];
     foreach($reset_triggers as $trigger) {
         if(isset($params[$trigger]) && !isset($params['page'])) {
             unset($current['page']);
@@ -18,6 +18,88 @@ function build_url($params = []) {
     }
     $query = array_merge($current, $params);
     return '?' . http_build_query($query);
+}
+// --- CHECKPOINT DOWNLOAD ---
+// Kunci cakupan (scope) sebuah export agar checkpoint tidak tercampur:
+//   'all' = tanpa filter, 'p12' = Project #12, 'g3' = Grup #3, null = ada filter lain (tidak dilacak).
+function export_scope_key() {
+    $in = $_REQUEST;
+    $active = [];
+    foreach (['search','condition','projectId','groupId','locationName','itemType','has_photo','start_date','end_date','is_duplicate','entry_type'] as $k) {
+        if (!empty($in[$k]) && $in[$k] != 'all') $active[] = $k;
+    }
+    if (!$active) return 'all';
+    if (in_array('projectId', $active, true)) {
+        // groupId "sticky" dari session tidak relevan jika project sudah dipilih
+        $others = array_diff($active, ['projectId', 'groupId']);
+        return $others ? null : 'p' . (int)$in['projectId'];
+    }
+    if ($active === ['groupId']) return 'g' . (int)$in['groupId'];
+    return null;
+}
+function get_unified_geotags_base_sql($pdo) {
+    // Pastikan schema tabel penunjang sudah ada
+    if (function_exists('qr_ensure_schema')) {
+        qr_ensure_schema($pdo);
+    }
+    $cutoff = function_exists('qr_legacy_cutoff') ? qr_legacy_cutoff($pdo) : 0;
+
+    return "(
+        SELECT 
+            'geotag' AS source_table,
+            g.id AS raw_id,
+            CONCAT('G-', g.id) AS display_id,
+            g.id AS id,
+            g.id AS geotag_id,
+            COALESCE(qb.id, CASE WHEN g.id <= $cutoff THEN g.id ELSE NULL END) AS qrId,
+            g.projectId,
+            g.itemType,
+            g.locationName,
+            g.latitude,
+            g.longitude,
+            g.timestamp,
+            g.`condition`,
+            g.photoPath,
+            g.details,
+            COALESCE(p.officers, '-') AS officers,
+            'Tanam Awal' AS entry_type,
+            CONCAT('g_', g.id) AS composite_id
+        FROM geotags g
+        LEFT JOIN projects p ON g.projectId = p.projectId
+        LEFT JOIN qr_blanks qb ON qb.geotagId = g.id
+
+        UNION ALL
+
+        SELECT 
+            'monitoring' AS source_table,
+            m.id AS raw_id,
+            CONCAT('M-', m.id) AS display_id,
+            m.id AS id,
+            m.geotagId AS geotag_id,
+            m.qrId AS qrId,
+            m.projectId,
+            COALESCE(g.itemType, 'Pohon') AS itemType,
+            COALESCE(g.locationName, p.locationName, '-') AS locationName,
+            COALESCE(m.latitude, g.latitude) AS latitude,
+            COALESCE(m.longitude, g.longitude) AS longitude,
+            m.timestamp,
+            COALESCE(m.`condition`, g.`condition`, '-') AS `condition`,
+            m.photoPath,
+            m.details,
+            COALESCE(p.officers, '-') AS officers,
+            'Monitoring' AS entry_type,
+            CONCAT('m_', m.id) AS composite_id
+        FROM monitoring_logs m
+        LEFT JOIN geotags g ON m.geotagId = g.id
+        LEFT JOIN projects p ON m.projectId = p.projectId
+    )";
+}
+
+// Semua varian ZIP dianggap satu jenis; CSV/KML/GeoJSON/PDF masing-masing punya checkpoint sendiri.
+function export_type_key($type) {
+    $type = (string)$type;
+    if (strpos($type, 'download_zip') === 0) return 'zip';
+    return preg_replace('/[^a-z0-9_]/', '', strtolower($type)) ?: 'csv';
 }
 function buildWhere($table, $pdo) {
     $where = []; 
@@ -29,8 +111,8 @@ function buildWhere($table, $pdo) {
         $raw = trim($input['search']);
         if (is_numeric($raw)) {
             if ($table == 'geotags') {
-                $where[] = "(geotags.id = ? OR geotags.projectId = ?)";
-                $p[] = $raw; $p[] = $raw;
+                $where[] = "(geotags.id = ? OR geotags.projectId = ? OR geotags.qrId = ? OR geotags.geotag_id = ?)";
+                $p = array_merge($p, [$raw, $raw, $raw, $raw]);
             } elseif ($table == 'projects') {
                 $where[] = "(projectId = ?)"; 
                 $p[] = $raw;
@@ -40,8 +122,8 @@ function buildWhere($table, $pdo) {
         else {
             $s = "%{$raw}%";
             if ($table == 'geotags') { 
-                $where[] = "(geotags.itemType LIKE ? OR geotags.locationName LIKE ? OR geotags.details LIKE ? OR projects.officers LIKE ?)"; 
-                $p = array_merge($p, [$s, $s, $s, $s]);
+                $where[] = "(geotags.itemType LIKE ? OR geotags.locationName LIKE ? OR geotags.details LIKE ? OR geotags.officers LIKE ? OR projects.officers LIKE ?)"; 
+                $p = array_merge($p, [$s, $s, $s, $s, $s]);
             } 
             elseif ($table == 'projects') { 
                 $where[] = "(activityName LIKE ? OR locationName LIKE ? OR officers LIKE ?)"; 
@@ -52,20 +134,52 @@ function buildWhere($table, $pdo) {
 
     // --- 2. FILTERING STANDARD (Geotags) ---
     if ($table == 'geotags') {
+        // Filter Tipe Entri (Tanam Awal vs Monitoring PUP)
+        if (!empty($input['entry_type']) && $input['entry_type'] !== 'all') {
+            if ($input['entry_type'] === 'tanam') {
+                $where[] = "geotags.source_table = 'geotag'";
+            } elseif ($input['entry_type'] === 'monitoring') {
+                $where[] = "geotags.source_table = 'monitoring'";
+            }
+        }
+
         // Filter Kondisi
         if (!empty($input['condition']) && $input['condition'] != 'all') { 
-            $where[] = "geotags.condition=?"; $p[] = $input['condition']; 
+            $where[] = "geotags.`condition`=?"; $p[] = $input['condition']; 
         }
         
         // Filter Project ID
         if (!empty($input['projectId']) && $input['projectId'] != 'all') { 
             $where[] = "geotags.projectId=?"; $p[] = $input['projectId']; 
         }
+
+        // Batas ID untuk export bertahap (checkpoint): hanya data baru (> since_id) dan snapshot (<= max_id)
+        if (!empty($input['since_id']) && ctype_digit((string)$input['since_id'])) {
+            $where[] = "geotags.id > ?"; $p[] = (int)$input['since_id'];
+        }
+        if (!empty($input['max_id']) && ctype_digit((string)$input['max_id'])) {
+            $where[] = "geotags.id <= ?"; $p[] = (int)$input['max_id'];
+        }
         
-        // Filter Group ID (Kegiatan)
-        if (!empty($input['groupId']) && $input['groupId'] != 'all') { 
-            $where[] = "geotags.projectId IN (SELECT projectId FROM projects WHERE groupId=?)"; 
-            $p[] = $input['groupId']; 
+        // Filter Group ID (Grup Manual) - Diresolusi ke ID project agar pakai Index DB cepat
+        if (!empty($input['groupId']) && $input['groupId'] !== 'all') { 
+            try {
+                $stG = $pdo->prepare("SELECT projectId FROM projects WHERE groupId = ?");
+                $stG->execute([$input['groupId']]);
+                $pids = $stG->fetchAll(PDO::FETCH_COLUMN);
+                if (!empty($pids)) {
+                    $inPlaceholders = implode(',', array_fill(0, count($pids), '?'));
+                    $where[] = "geotags.projectId IN ($inPlaceholders)";
+                    foreach ($pids as $pid) {
+                        $p[] = $pid;
+                    }
+                } else {
+                    $where[] = "1=0"; // Tidak ada project di grup ini
+                }
+            } catch (Throwable $e) {
+                $where[] = "geotags.projectId IN (SELECT projectId FROM projects WHERE groupId=?)"; 
+                $p[] = $input['groupId']; 
+            }
         }
         
         // Filter Lokasi
@@ -89,7 +203,7 @@ function buildWhere($table, $pdo) {
 
         // Filter Tanggal
         if (!empty($input['start_date']) && !empty($input['end_date'])) { 
-            $where[] = "DATE(geotags.timestamp) BETWEEN ? AND ?"; 
+            $where[] = "geotags.timestamp >= ? AND geotags.timestamp < DATE_ADD(?, INTERVAL 1 DAY)"; 
             $p[] = $input['start_date']; 
             $p[] = $input['end_date']; 
         }
@@ -118,15 +232,47 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
     ini_set('memory_limit', '1024M');
 
     // 2. Siapkan Query
+    // Mode checkpoint: urut ASC supaya data yang terunduh selalu "dari ID terkecil sampai ID X"
+    $tracking = !empty($_REQUEST['since_id']) || !empty($_REQUEST['max_id']);
+    $orderDir = $tracking ? 'ASC' : 'DESC';
+    $base_sql = get_unified_geotags_base_sql($pdo);
+
     if (is_array($full_query) && isset($full_query['custom_where'])) {
-        $sql = "SELECT geotags.*, projects.officers FROM geotags LEFT JOIN projects ON geotags.projectId = projects.projectId " . $full_query['custom_where'] . " ORDER BY geotags.id DESC";
+        $sql = "SELECT geotags.*, projects.officers 
+                FROM $base_sql AS geotags 
+                LEFT JOIN projects ON geotags.projectId = projects.projectId " . $full_query['custom_where'] . " 
+                ORDER BY geotags.timestamp $orderDir, geotags.raw_id $orderDir";
         $params = $full_query['params'];
         $prefix = "Filtered_";
     } else {
         if(empty($ids)) return;
-        $ph = implode(',', array_fill(0, count($ids), '?'));
-        $sql = "SELECT * FROM geotags WHERE id IN ($ph) ORDER BY id DESC";
-        $params = $ids;
+        $geoIds = [];
+        $monIds = [];
+        foreach ($ids as $val) {
+            $val = trim((string)$val);
+            if (strpos($val, 'm_') === 0) {
+                $monIds[] = (int)substr($val, 2);
+            } else {
+                $geoIds[] = (int)ltrim($val, 'g_');
+            }
+        }
+        $unionParts = [];
+        $params = [];
+        $cutoff = function_exists('qr_legacy_cutoff') ? qr_legacy_cutoff($pdo) : 0;
+        
+        if (!empty($geoIds)) {
+            $phG = implode(',', array_fill(0, count($geoIds), '?'));
+            $unionParts[] = "SELECT 'geotag' AS source_table, g.id AS raw_id, CONCAT('G-', g.id) AS display_id, g.id AS id, g.id AS geotag_id, COALESCE(qb.id, CASE WHEN g.id <= $cutoff THEN g.id ELSE NULL END) AS qrId, g.projectId, g.itemType, g.locationName, g.latitude, g.longitude, g.timestamp, g.condition, g.photoPath, g.details, COALESCE(p.officers, '-') AS officers, 'Tanam Awal' AS entry_type FROM geotags g LEFT JOIN projects p ON g.projectId = p.projectId LEFT JOIN qr_blanks qb ON qb.geotagId = g.id WHERE g.id IN ($phG)";
+            $params = array_merge($params, $geoIds);
+        }
+        if (!empty($monIds)) {
+            $phM = implode(',', array_fill(0, count($monIds), '?'));
+            $unionParts[] = "SELECT 'monitoring' AS source_table, m.id AS raw_id, CONCAT('M-', m.id) AS display_id, m.id AS id, m.geotagId AS geotag_id, m.qrId AS qrId, m.projectId, COALESCE(g.itemType, 'Pohon') AS itemType, COALESCE(g.locationName, p.locationName, '-') AS locationName, COALESCE(m.latitude, g.latitude) AS latitude, COALESCE(m.longitude, g.longitude) AS longitude, m.timestamp, COALESCE(m.condition, g.condition, '-') AS condition, m.photoPath, m.details, COALESCE(p.officers, '-') AS officers, 'Monitoring' AS entry_type FROM monitoring_logs m LEFT JOIN geotags g ON m.geotagId = g.id LEFT JOIN projects p ON m.projectId = p.projectId WHERE m.id IN ($phM)";
+            $params = array_merge($params, $monIds);
+        }
+        
+        if (empty($unionParts)) return;
+        $sql = implode(" UNION ALL ", $unionParts) . " ORDER BY timestamp DESC, raw_id DESC";
         $prefix = "Selected_";
     }
 
@@ -146,15 +292,26 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
             $out = fopen('php://output', 'w'); 
             fputs($out, "\xEF\xBB\xBF"); // BOM UTF-8
             
-            // Header
-            fputcsv($out, ['ID', 'ProjectID', 'Officer', 'Lat', 'Lng', 'Loc', 'Time', 'Type', 'Cond', 'Detail', 'Photo URL']);
+            // Header Lengkap (Mendukung Timeseries Monitoring & QR)
+            fputcsv($out, ['ID', 'Tipe Entri', 'QR Code', 'ID Bibit Asal', 'ProjectID', 'Petugas', 'Lat', 'Lng', 'Lokasi', 'Waktu', 'Jenis Pohon', 'Kondisi', 'Keterangan', 'Photo URL']);
             
             // Loop One-by-One (Hemat RAM)
             $count = 0;
             while($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 fputcsv($out, [
-                    $r['id'], $r['projectId'], $r['officers'] ?? '-', $r['latitude'], $r['longitude'],
-                    $r['locationName'], $r['timestamp'], $r['itemType'], $r['condition'], $r['details'],
+                    $r['display_id'] ?? ('#' . $r['id']),
+                    $r['entry_type'] ?? 'Tanam Awal',
+                    !empty($r['qrId']) ? '#' . $r['qrId'] : '-',
+                    !empty($r['geotag_id']) ? '#' . $r['geotag_id'] : ('#' . $r['id']),
+                    $r['projectId'],
+                    $r['officers'] ?? '-',
+                    $r['latitude'],
+                    $r['longitude'],
+                    $r['locationName'],
+                    $r['timestamp'],
+                    $r['itemType'],
+                    $r['condition'],
+                    $r['details'],
                     get_photo_url($r['photoPath'], $base_url)
                 ]);
 
@@ -184,12 +341,15 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
 
             $count = 0;
             while($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                $desc = "Tipe: {$r['itemType']}\nKondisi: {$r['condition']}\nPetugas: ".($r['officers']??'-')."\nWaktu: {$r['timestamp']}";
+                $qrInfo = !empty($r['qrId']) ? "QR: #{$r['qrId']}\n" : "";
+                $bibitInfo = !empty($r['geotag_id']) ? "Bibit Asal: #{$r['geotag_id']}\n" : "";
+                $desc = "Tipe Entri: {$r['entry_type']}\n{$qrInfo}{$bibitInfo}Jenis: {$r['itemType']}\nKondisi: {$r['condition']}\nPetugas: " . ($r['officers'] ?? '-') . "\nWaktu: {$r['timestamp']}\nKeterangan: " . ($r['details'] ?? '-');
                 // Escape XML Special Char
-                $safeName = htmlspecialchars($r['itemType']);
+                $dispId = $r['display_id'] ?? ('#' . $r['id']);
+                $safeName = htmlspecialchars("{$dispId} [{$r['entry_type']}] - {$r['itemType']}");
                 $safeDesc = htmlspecialchars($desc);
                 
-                echo "<Placemark><name>#{$r['id']} - {$safeName}</name><description>{$safeDesc}</description><Point><coordinates>{$r['longitude']},{$r['latitude']}</coordinates></Point></Placemark>";
+                echo "<Placemark><name>{$safeName}</name><description>{$safeDesc}</description><Point><coordinates>{$r['longitude']},{$r['latitude']}</coordinates></Point></Placemark>";
                 
                 $count++;
                 if($count % 500 == 0) flush(); // Dorong ke browser
@@ -217,19 +377,25 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
             if ($zip->open($temp, ZipArchive::CREATE)!==TRUE) throw new Exception("Gagal buat temp ZIP.");
             
             $count = 0;
+            $lastIncludedId = 0;
+            $truncated = false;
             while($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $path = $r['photoPath'];
                 if(empty($path)) continue; 
                 
                 // Limitasi server side: Hanya proses 2000 foto pertama agar server tidak hang
                 // Jika butuh full 100k, WAJIB pakai Client Side Export
-                if($count >= 2000) break; 
-                        $path = $r['photoPath'];
-                        if(empty($path)) continue; 
+                if($count >= 2000) { $truncated = true; break; }
+                
+                $lastIncludedId = max($lastIncludedId, (int)$r['id']);
+                
+                $path = $r['photoPath'];
+                if(empty($path)) continue; 
 
-                        // 1. Bersihkan Nama Lokasi & Jenis (Ganti spasi/simbol jadi underscore)
-                        $cleanLoc  = preg_replace('/[^A-Za-z0-9]/', '_', $r['locationName']);
-                        $cleanType = preg_replace('/[^A-Za-z0-9]/', '_', $r['itemType']);
+                        // 1. Bersihkan Nama Lokasi, Jenis & Details (Ganti spasi/simbol jadi underscore lalu hapus underscore berlebih)
+                        $cleanLoc  = preg_replace('/_+/', '_', preg_replace('/[^A-Za-z0-9]/', '_', $r['locationName'] ?? ''));
+                        $cleanType = preg_replace('/_+/', '_', preg_replace('/[^A-Za-z0-9]/', '_', $r['itemType'] ?? 'Pohon'));
+                        $cleanDetails = preg_replace('/_+/', '_', preg_replace('/[^A-Za-z0-9]/', '_', $r['details'] ?? ''));
 
                         // 2. Format Tanggal (Y-m-d)
                         $date = date('Y-m-d', strtotime($r['timestamp']));
@@ -237,8 +403,12 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
                         // 3. Ambil Ekstensi File Asli (jpg/png)
                         $ext = pathinfo($path, PATHINFO_EXTENSION) ?: 'jpg';
 
-                        // 4. SUSUN NAMA FINAL: Lokasi_Jenis_Tanggal_ID.ext
-                        $nameInZip = $cleanLoc . '_' . $cleanType . '_' . $date . '_' . $r['id'] . '.' . $ext;
+                        // 4. SUSUN NAMA FINAL: Jenis__Details__ID.ext (contoh: Aren__Arenga_pinnata__1231.jpg)
+                        if (!empty($cleanDetails)) {
+                            $nameInZip = $cleanType . '__' . $cleanDetails . '__' . $r['id'] . '.' . $ext;
+                        } else {
+                            $nameInZip = $cleanType . '__' . $r['id'] . '.' . $ext;
+                        }
 
                 if(strpos($path, 'http') === 0) { 
                     $content = @file_get_contents($path); 
@@ -257,9 +427,15 @@ function export_data($pdo, $ids, $type, $base_url, $photo_dir, $full_query = nul
             
             if ($count == 0 && $stmt->rowCount() > 0) throw new Exception("Tidak ada foto valid (atau limit tercapai).");
 
+            $scopeHeader = export_scope_key() ?: 'none';
+            $typeHeader = export_type_key($type) ?: 'zip';
             header('Content-Type: application/zip'); 
             header('Content-Disposition: attachment; filename="'.$zipName.'"'); 
             header('Content-Length: ' . filesize($temp));
+            header('X-Export-Last-Id: ' . $lastIncludedId);
+            header('X-Export-Scope: ' . $scopeHeader);
+            header('X-Export-Type: ' . $typeHeader);
+            header('Access-Control-Expose-Headers: X-Export-Last-Id, X-Export-Scope, X-Export-Type');
             readfile($temp); 
             unlink($temp); 
             exit;

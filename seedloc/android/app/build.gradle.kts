@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.seedloc"
+    namespace = "com.tngc.seedloc"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -21,13 +21,21 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.seedloc"
+        applicationId = "com.tngc.seedloc"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        val rawVerName = flutter.versionName ?: "1.0.0"
+        val verParts = rawVerName.split(".")
+        val derivedCode = if (verParts.size >= 3) {
+            val maj = verParts[0].toIntOrNull() ?: 1
+            val min = verParts[1].toIntOrNull() ?: 0
+            val pat = verParts[2].filter { it.isDigit() }.toIntOrNull() ?: 0
+            if (maj == 1 && min == 0 && pat > 0) pat else (maj * 1000 + min * 100 + pat)
+        } else 1
+        versionCode = maxOf(flutter.versionCode ?: 1, derivedCode)
+        versionName = rawVerName
     }
 
     buildTypes {

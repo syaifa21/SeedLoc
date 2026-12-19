@@ -11,6 +11,11 @@ class Geotag {
   final String photoPath;
   final bool isSynced;
   final String deviceId;
+  final int? serverId;
+  final String? qrToken;
+  final double? heightCm;
+  final double? diameterCm;
+  final String officerName;
 
   Geotag({
     this.id,
@@ -25,6 +30,11 @@ class Geotag {
     required this.photoPath,
     this.isSynced = false,
     required this.deviceId,
+    this.serverId,
+    this.qrToken,
+    this.heightCm,
+    this.diameterCm,
+    this.officerName = '',
   });
 
   Map<String, dynamic> toMap() {
@@ -41,6 +51,11 @@ class Geotag {
       'photoPath': photoPath,
       'isSynced': isSynced ? 1 : 0,
       'deviceId': deviceId,
+      'serverId': serverId,
+      'qrToken': qrToken,
+      'heightCm': heightCm,
+      'diameterCm': diameterCm,
+      'officerName': officerName,
     };
   }
 
@@ -58,6 +73,11 @@ class Geotag {
       photoPath: map['photoPath'],
       isSynced: map['isSynced'] == 1,
       deviceId: map['deviceId'],
+      serverId: map['serverId'],
+      qrToken: map['qrToken'],
+      heightCm: (map['heightCm'] as num?)?.toDouble(),
+      diameterCm: (map['diameterCm'] as num?)?.toDouble(),
+      officerName: (map['officerName'] ?? '').toString(),
     );
   }
 }
