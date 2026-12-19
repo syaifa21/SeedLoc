@@ -1,0 +1,18 @@
+# Folder hasil export & arsip besar
+Hasil/
+*.zip
+*.rar
+*.7z
+
+# Build & cache Flutter / Android
+**/build/
+**/.dart_tool/
+**/.gradle/
+*.apk
+*.aab
+*.iml
+
+# Log & file sementara
+*.log
+.DS_Store
+Thumbs.db
