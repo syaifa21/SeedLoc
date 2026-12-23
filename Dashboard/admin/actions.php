@@ -524,6 +524,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = $_POST[$pk] ?? null; 
                 
                 if ($table == 'projects') {
+                    if (function_exists('ensure_3mode_columns')) {
+                        ensure_3mode_columns($pdo);
+                    }
+                    $areaHaVal = trim((string)($_POST['areaHa'] ?? ''));
+                    $desaKecVal = trim((string)($_POST['desaKecamatan'] ?? ''));
                     if (isset($_POST['create'])) {
                         $reqPid = (int)($_POST['projectId'] ?? 0);
                         $finalPid = $reqPid;
@@ -547,16 +552,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             }
                             $pidAdjusted = ($reqPid > 0 && $finalPid !== $reqPid);
                         }
-                        $pdo->prepare("INSERT INTO projects (projectId, activityName, locationName, officers, status, groupId) VALUES (?,?,?,?,?,?)")
-                            ->execute([$finalPid, $_POST['activityName'], $_POST['locationName'], $_POST['officers'], $_POST['status'], !empty($_POST['groupId']) ? (int)$_POST['groupId'] : null]);
+                        $pdo->prepare("INSERT INTO projects (projectId, activityName, locationName, officers, status, groupId, areaHa, desaKecamatan) VALUES (?,?,?,?,?,?,?,?)")
+                            ->execute([$finalPid, $_POST['activityName'], $_POST['locationName'], $_POST['officers'], $_POST['status'], !empty($_POST['groupId']) ? (int)$_POST['groupId'] : null, $areaHaVal, $desaKecVal]);
                         if ($pidAdjusted) {
                             $_SESSION['swal_success'] = "Data Project #$finalPid Tersimpan (ID #$reqPid sudah terpakai, otomatis dialihkan ke #$finalPid)";
                             header("Location: " . get_redirect_smart($table));
                             exit;
                         }
                     } else {
-                        $pdo->prepare("UPDATE projects SET activityName=?, locationName=?, officers=?, status=?, groupId=? WHERE projectId=?")
-                            ->execute([$_POST['activityName'], $_POST['locationName'], $_POST['officers'], $_POST['status'], !empty($_POST['groupId']) ? (int)$_POST['groupId'] : null, $id]);
+                        $pdo->prepare("UPDATE projects SET activityName=?, locationName=?, officers=?, status=?, groupId=?, areaHa=?, desaKecamatan=? WHERE projectId=?")
+                            ->execute([$_POST['activityName'], $_POST['locationName'], $_POST['officers'], $_POST['status'], !empty($_POST['groupId']) ? (int)$_POST['groupId'] : null, $areaHaVal, $desaKecVal, $id]);
                     }
                 } elseif ($table == 'admin_users') {
                     $username = trim($_POST['username']); 

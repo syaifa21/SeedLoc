@@ -57,6 +57,17 @@ function ensure_3mode_columns($pdo) {
         if ($pdo->query("SHOW COLUMNS FROM monitoring_logs LIKE 'plotNumber'")->rowCount() === 0) {
             $pdo->exec("ALTER TABLE monitoring_logs ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''");
         }
+        $pCols = [];
+        $stP = $pdo->query("SHOW COLUMNS FROM projects");
+        while ($pr = $stP->fetch(PDO::FETCH_ASSOC)) {
+            $pCols[strtolower($pr['Field'])] = true;
+        }
+        $pAdds = [];
+        if (empty($pCols['areaha']))        $pAdds[] = "ADD COLUMN areaHa varchar(64) NOT NULL DEFAULT ''";
+        if (empty($pCols['desakecamatan'])) $pAdds[] = "ADD COLUMN desaKecamatan varchar(255) NOT NULL DEFAULT ''";
+        if (!empty($pAdds)) {
+            $pdo->exec("ALTER TABLE projects " . implode(", ", $pAdds));
+        }
     } catch (Throwable $e) {}
 }
 

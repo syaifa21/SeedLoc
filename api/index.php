@@ -239,21 +239,52 @@ function compressAndResizeImage($source, $destination, $quality, $maxWidth)
 
 function ensureActivityModeColumns(PDO $conn)
 {
+    static $done = false;
+    if ($done) return;
+    $done = true;
     try {
-        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'activityMode'")->rowCount() === 0) {
-            $conn->exec("ALTER TABLE geotags ADD COLUMN activityMode varchar(32) NOT NULL DEFAULT 'penanaman'");
+        // 1. Kolom 3-Mode & Tally Sheet pada tabel geotags (1x ALTER agar cepat & aman di tabel besar)
+        $gCols = [];
+        $stG = $conn->query("SHOW COLUMNS FROM geotags");
+        while ($row = $stG->fetch(PDO::FETCH_ASSOC)) {
+            $gCols[strtolower($row['Field'])] = true;
         }
-        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'plotNumber'")->rowCount() === 0) {
-            $conn->exec("ALTER TABLE geotags ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''");
+        $gAdds = [];
+        if (empty($gCols['activitymode'])) $gAdds[] = "ADD COLUMN activityMode varchar(32) NOT NULL DEFAULT 'penanaman'";
+        if (empty($gCols['plotnumber']))   $gAdds[] = "ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''";
+        if (empty($gCols['subtype']))      $gAdds[] = "ADD COLUMN subType varchar(64) NOT NULL DEFAULT ''";
+        if (empty($gCols['countqty']))     $gAdds[] = "ADD COLUMN countQty int(11) DEFAULT NULL";
+        if (!empty($gAdds)) {
+            $sqlAlter = "ALTER TABLE geotags " . implode(", ", $gAdds);
+            try { $conn->exec($sqlAlter . ", ALGORITHM=INSTANT"); } catch (Throwable $e1) { $conn->exec($sqlAlter); }
         }
-        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'subType'")->rowCount() === 0) {
-            $conn->exec("ALTER TABLE geotags ADD COLUMN subType varchar(64) NOT NULL DEFAULT ''");
-        }
-        if ($conn->query("SHOW COLUMNS FROM geotags LIKE 'countQty'")->rowCount() === 0) {
-            $conn->exec("ALTER TABLE geotags ADD COLUMN countQty int(11) DEFAULT NULL");
-        }
+
+        // Index untuk mempercepat filter Mode, Plot, dan Sub-Tipe (Tally Sheet 1/2/3)
+        try {
+            $idxRows = $conn->query("SHOW INDEX FROM geotags")->fetchAll(PDO::FETCH_ASSOC);
+            $idxNames = [];
+            foreach ($idxRows as $ir) $idxNames[strtolower($ir['Key_name'])] = true;
+            if (empty($idxNames['idx_geotags_mode']))    $conn->exec("ALTER TABLE geotags ADD INDEX idx_geotags_mode (activityMode)");
+            if (empty($idxNames['idx_geotags_plot']))    $conn->exec("ALTER TABLE geotags ADD INDEX idx_geotags_plot (plotNumber)");
+            if (empty($idxNames['idx_geotags_subtype'])) $conn->exec("ALTER TABLE geotags ADD INDEX idx_geotags_subtype (subType)");
+        } catch (Throwable $eIdx) {}
+
+        // 2. Kolom plotNumber pada monitoring_logs
         if ($conn->query("SHOW COLUMNS FROM monitoring_logs LIKE 'plotNumber'")->rowCount() === 0) {
             $conn->exec("ALTER TABLE monitoring_logs ADD COLUMN plotNumber varchar(64) NOT NULL DEFAULT ''");
+        }
+
+        // 3. Kolom Header Tally Sheet (areaHa & desaKecamatan) pada projects
+        $pCols = [];
+        $stP = $conn->query("SHOW COLUMNS FROM projects");
+        while ($pr = $stP->fetch(PDO::FETCH_ASSOC)) {
+            $pCols[strtolower($pr['Field'])] = true;
+        }
+        $pAdds = [];
+        if (empty($pCols['areaha']))        $pAdds[] = "ADD COLUMN areaHa varchar(64) NOT NULL DEFAULT ''";
+        if (empty($pCols['desakecamatan'])) $pAdds[] = "ADD COLUMN desaKecamatan varchar(255) NOT NULL DEFAULT ''";
+        if (!empty($pAdds)) {
+            $conn->exec("ALTER TABLE projects " . implode(", ", $pAdds));
         }
     } catch (Throwable $e) {}
 }

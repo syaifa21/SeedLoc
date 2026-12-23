@@ -43,10 +43,19 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
   String _pemantauanSubType = 'Tanaman';
   String _penilaianPhase = 'Tahun ke-3';
   String _satwaAge = 'Dewasa';
+  String _satwaFreq = 'Jarang';
+  String _satwaEncounter = 'Langsung';
+  String _regenClass = 'Semai';
+  String _regenTrait = 'Klimaks';
   final List<String> _pemantauanSubTypes = ['Tanaman', 'Regenerasi Alam', 'Satwa'];
   final List<String> _penilaianPhases = ['Tahun ke-3', 'Tahun ke-5', 'Tahun ke-10', 'Tahun ke-15', 'Tahun ke-20'];
   final List<String> _satwaAges = ['Anakan', 'Remaja', 'Dewasa'];
+  final List<String> _satwaFreqs = ['Sering', 'Jarang'];
+  final List<String> _satwaEncounters = ['Langsung', 'Jejak', 'Kotoran', 'Suara', 'Bekas Aktivitas'];
+  final List<String> _regenClasses = ['Semai', 'Pancang', 'Tiang', 'Pohon'];
+  final List<String> _regenTraits = ['Klimaks', 'Pionir', 'Invasif', 'Eksotik'];
   bool get _isSatwaInput => !_isMonitoringMode && _activeMode == 'pemantauan' && _pemantauanSubType == 'Satwa';
+  bool get _isRegenInput => !_isMonitoringMode && _activeMode == 'pemantauan' && _pemantauanSubType == 'Regenerasi Alam';
   final List<String> _satwaTypes = [
     'Owa Jawa',
     'Surili',
@@ -599,15 +608,19 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
       locationName: _selectedLocation ?? _lockedProjectLocation ?? '',
       timestamp: DateTime.now().toIso8601String(),
       itemType: finalItemType,
-      condition: _isSatwaInput ? _satwaAge : _condition,
-      details: _isSatwaInput ? '' : _detailsController.text.trim(),
+      condition: _isSatwaInput
+          ? _satwaAge
+          : (_isRegenInput ? _regenClass : _condition),
+      details: _isSatwaInput
+          ? 'Frekuensi: $_satwaFreq | Perjumpaan: $_satwaEncounter'
+          : (_isRegenInput ? _regenTrait : _detailsController.text.trim()),
       photoPath: _photoPath ?? "",
       deviceId: deviceId,
       serverId: widget.serverId,
       qrToken: widget.qrToken,
       isSynced: false,
-      heightCm: _isSatwaInput ? null : heightCm,
-      diameterCm: _isSatwaInput ? null : diameterCm,
+      heightCm: (_isSatwaInput || _isRegenInput) ? null : heightCm,
+      diameterCm: (_isSatwaInput || _isRegenInput) ? null : diameterCm,
       officerName: officerName,
       activityMode: activeMode,
       plotNumber: plotNum,
@@ -1083,13 +1096,13 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
                             controller: _plotController,
                             decoration: InputDecoration(
                               labelText: _activeMode == 'pemantauan'
-                                  ? 'Nomor Plot Sampling *'
-                                  : 'Nomor Plot Penilaian *',
-                              hintText: 'Contoh: Plot 01 / PUP-A',
+                                  ? 'No. Plot / No. Jalur *'
+                                  : 'No. Plot / No. Jalur Penilaian *',
+                              hintText: 'Contoh: Jalur 01 / Plot A',
                               prefixIcon: const Icon(Icons.grid_view_rounded, color: Color(0xFF00695C)),
                             ),
                             validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Nomor plot wajib diisi untuk mode ini'
+                                ? 'No. Plot / Jalur wajib diisi untuk mode ini'
                                 : null,
                           ),
                           if (_suggestedPlotName != null) ...[
@@ -1179,8 +1192,10 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
                           const SizedBox(width: 8),
                           Text(
                             _isSatwaInput
-                                ? 'Umur Satwa'
-                                : (_isMonitoringMode ? 'Update Pertumbuhan & Catatan' : 'Ukuran, Kondisi & Catatan Pohon'),
+                                ? 'Detail Perjumpaan Satwa (Tally Sheet 3)'
+                                : (_isRegenInput
+                                    ? 'Klasifikasi Regenerasi Alam (Tally Sheet 2)'
+                                    : (_isMonitoringMode ? 'Update Pertumbuhan & Catatan' : 'Ukuran, Kondisi & Catatan Pohon')),
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1F2937)),
                           ),
                         ],
@@ -1197,6 +1212,64 @@ class _FieldDataScreenState extends State<FieldDataScreen> {
                           items: _satwaAges.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
                           onChanged: (v) => setState(() {
                             if (v != null) _satwaAge = v;
+                          }),
+                          validator: (v) => v == null ? 'Wajib diisi' : null,
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          value: _satwaFreq,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Frekuensi Kehadiran *',
+                            prefixIcon: Icon(Icons.repeat_rounded, color: Color(0xFF00695C)),
+                          ),
+                          items: _satwaFreqs.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                          onChanged: (v) => setState(() {
+                            if (v != null) _satwaFreq = v;
+                          }),
+                          validator: (v) => v == null ? 'Wajib diisi' : null,
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          value: _satwaEncounter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Keterangan Perjumpaan *',
+                            prefixIcon: Icon(Icons.visibility_outlined, color: Color(0xFF00695C)),
+                          ),
+                          items: _satwaEncounters.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                          onChanged: (v) => setState(() {
+                            if (v != null) _satwaEncounter = v;
+                          }),
+                          validator: (v) => v == null ? 'Wajib diisi' : null,
+                        ),
+                      ] else if (_isRegenInput) ...[
+                        DropdownButtonFormField<String>(
+                          value: _regenClass,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Klasifikasi Pertumbuhan *',
+                            helperText: 'Semai (<1.5m) • Pancang (>=1.5m, D<10cm) • Tiang (D 10-20cm) • Pohon (D>20cm)',
+                            helperMaxLines: 2,
+                            prefixIcon: Icon(Icons.nature_people_outlined, color: Color(0xFF00695C)),
+                          ),
+                          items: _regenClasses.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                          onChanged: (v) => setState(() {
+                            if (v != null) _regenClass = v;
+                          }),
+                          validator: (v) => v == null ? 'Wajib diisi' : null,
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          value: _regenTrait,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Keterangan Sifat Jenis *',
+                            prefixIcon: Icon(Icons.label_outline_rounded, color: Color(0xFF00695C)),
+                          ),
+                          items: _regenTraits.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+                          onChanged: (v) => setState(() {
+                            if (v != null) _regenTrait = v;
                           }),
                           validator: (v) => v == null ? 'Wajib diisi' : null,
                         ),

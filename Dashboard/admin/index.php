@@ -30,7 +30,7 @@ if (isset($_GET['ajax_export'])) {
     $w_sql = $where ? "WHERE " . implode(' AND ', $where) : "";
     $base_sql = get_unified_geotags_base_sql($pdo);
 
-    $sql = "SELECT geotags.*, projects.officers 
+    $sql = "SELECT geotags.*, projects.officers, COALESCE(projects.areaHa, '') AS areaHa, COALESCE(projects.desaKecamatan, '') AS desaKecamatan, COALESCE(projects.activityName, '') AS activityName
             FROM $base_sql AS geotags 
             LEFT JOIN projects ON geotags.projectId = projects.projectId 
             $w_sql ORDER BY geotags.timestamp DESC, geotags.raw_id DESC";
@@ -1291,6 +1291,9 @@ foreach ($filter_keys as $key) {
                             <button type="button" onclick="generateBeritaAcaraPDF()" class="btn btn-d" style="background:#be123c;"
                                 title="Cetak Laporan / Berita Acara PDF 1-Klik sesuai Grup & Mode aktif"><i
                                     class="fas fa-file-pdf"></i> Berita Acara PDF</button>
+                            <button type="button" onclick="openTallySheetExportModal()" class="btn btn-p" style="background:#0f766e;"
+                                title="Ekspor Format Resmi Tally Sheet 1 (Tanaman), 2 (Regenerasi Alam), 3 (Satwa)"><i
+                                    class="fas fa-table"></i> Tally Sheet (1/2/3)</button>
                         <?php elseif ($table == 'projects'): ?>
                             <button type="button" onclick="openMassCreateProjectModal(0, '?action=list&table=projects')" class="btn btn-w" style="background:#0284C7;"
                                 title="Buat banyak Project sekaligus (Tabel Multi-Baris / Generator Lokasi & Tim / Paste Excel)"><i class="fas fa-layer-group"></i> + Mass Create Project</button>
@@ -1633,14 +1636,15 @@ foreach ($filter_keys as $key) {
                                                 <th width="40">No</th>
                                                 <th>Foto</th>
                                                 <th>ID</th>
-                                                <th>Mode &amp; Plot</th>
+                                                <th>Mode &amp; Plot/Jalur</th>
                                                 <th>QR Code</th>
-                                                <th>Jenis</th>
+                                                <th>Jenis / Spesies</th>
+                                                <th>Ukuran / Jml</th>
                                                 <th>Petugas</th>
                                                 <th>Lokasi</th>
                                                 <th>Koordinat</th>
                                                 <th>Tanggal</th>
-                                                <th>Kondisi</th>
+                                                <th>Kondisi / Klasifikasi / Umur</th>
                                                 <th>Keterangan</th>
                                             <?php else: ?>
                                                 <th width="30"><input type="checkbox" onclick="toggle(this)"></th>
@@ -2218,6 +2222,19 @@ foreach ($filter_keys as $key) {
                                     if (sel && sel.value) filterProjectLocOptions(sel.value);
                                 });
                             </script>
+
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:15px;">
+                                <div>
+                                    <label>Luas Areal PE (Ha) — Header Tally Sheet</label>
+                                    <input type="text" name="areaHa" value="<?= htmlspecialchars($d['areaHa'] ?? '') ?>"
+                                        style="width:100%; box-sizing:border-box;" placeholder="Misal: 25,5 Ha">
+                                </div>
+                                <div>
+                                    <label>Desa / Kecamatan — Header Tally Sheet</label>
+                                    <input type="text" name="desaKecamatan" value="<?= htmlspecialchars($d['desaKecamatan'] ?? '') ?>"
+                                        style="width:100%; box-sizing:border-box;" placeholder="Misal: Cibeureum / Cilimus">
+                                </div>
+                            </div>
 
                             <div style="margin-bottom:15px;">
                                 <label>Nama Petugas (Otomatis Mengisi Data Pohon Project Ini)</label>
@@ -2810,6 +2827,200 @@ foreach ($filter_keys as $key) {
             // ---------------------------------------------------------
             // GENERATOR LAINNYA (CSV, KML, ZIP)
             // ---------------------------------------------------------
+            async function openTallySheetExportModal() {
+                const { value: formVals } = await Swal.fire({
+                    title: 'Ekspor Format Tally Sheet',
+                    html: `
+                        <div style="text-align:left; font-size:13px;">
+                            <label style="font-weight:700; display:block; margin-bottom:6px;">Pilih Jenis Tally Sheet:</label>
+                            <select id="tsType" style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:8px; margin-bottom:12px;">
+                                <option value="1">Tally Sheet 1 — Pemantauan Tanaman</option>
+                                <option value="2">Tally Sheet 2 — Tumbuhan Regenerasi Alam</option>
+                                <option value="3">Tally Sheet 3 — Pemantauan Satwa yang Hadir</option>
+                            </select>
+                            <label style="font-weight:700; display:block; margin-bottom:6px;">Format Output:</label>
+                            <select id="tsFormat" style="width:100%; padding:9px; border:1px solid #cbd5e1; border-radius:8px;">
+                                <option value="pdf">PDF (Siap Cetak Resmi)</option>
+                                <option value="csv">CSV / Excel</option>
+                            </select>
+                        </div>
+                    `,
+                    showCancelButton: true,
+                    confirmButtonText: 'Buat Tally Sheet',
+                    confirmButtonColor: '#0f766e',
+                    cancelButtonText: 'Batal',
+                    preConfirm: () => ({
+                        tsType: document.getElementById('tsType').value,
+                        tsFormat: document.getElementById('tsFormat').value
+                    })
+                });
+                if (!formVals) return;
+
+                Swal.fire({ title: 'Menyusun Tally Sheet ' + formVals.tsType + '...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                try {
+                    const form = document.getElementById('filterForm');
+                    const params = new URLSearchParams(new FormData(form));
+                    params.set('ajax_export', '1');
+                    params.set('type', formVals.tsFormat);
+                    const res = await fetch('?' + params.toString());
+                    const json = await res.json();
+                    if (json.status !== 'success' || !Array.isArray(json.data) || json.data.length === 0) {
+                        Swal.fire('Kosong', 'Tidak ada data pada filter aktif.', 'info');
+                        return;
+                    }
+
+                    const allRows = json.data;
+                    let filtered = [];
+                    if (formVals.tsType === '1') {
+                        filtered = allRows.filter(r => {
+                            const st = (r.subType || '').toLowerCase();
+                            return st !== 'regenerasi alam' && st !== 'satwa';
+                        });
+                    } else if (formVals.tsType === '2') {
+                        filtered = allRows.filter(r => (r.subType || '').toLowerCase() === 'regenerasi alam');
+                    } else {
+                        filtered = allRows.filter(r => (r.subType || '').toLowerCase() === 'satwa');
+                    }
+                    if (filtered.length === 0) {
+                        Swal.fire('Kosong', 'Tidak ada data yang cocok untuk Tally Sheet ' + formVals.tsType + ' pada filter aktif.', 'info');
+                        return;
+                    }
+
+                    const firstRow = filtered[0] || {};
+                    const namaLokasiPE = firstRow.locationName || '-';
+                    const luasArealPE = firstRow.areaHa || '-';
+                    const desaKec = firstRow.desaKecamatan || '-';
+                    const tglPantau = new Date().toLocaleDateString('id-ID');
+
+                    const parseSatwaDetails = (det) => {
+                        const s = String(det || '');
+                        const fMatch = s.match(/Frekuensi:\s*([^|]+)/i);
+                        const pMatch = s.match(/Perjumpaan:\s*([^|]+)/i);
+                        return {
+                            frek: fMatch ? fMatch[1].trim() : '-',
+                            perj: pMatch ? pMatch[1].trim() : (s || '-')
+                        };
+                    };
+
+                    if (formVals.tsFormat === 'csv') {
+                        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                        let csv = '\uFEFF';
+                        csv += `"Nama Lokasi PE",${esc(namaLokasiPE)}\n`;
+                        csv += `"Luas Areal PE",${esc(luasArealPE)}\n`;
+                        csv += `"Desa / Kecamatan",${esc(desaKec)}\n`;
+                        csv += `"Tanggal Pemantauan",${esc(tglPantau)}\n\n`;
+
+                        if (formVals.tsType === '1') {
+                            csv += "No Jalur,No,Nama Jenis Tanaman,Tinggi (cm),Hidup/Baik,Merana,Mati,Keterangan\n";
+                            filtered.forEach((r, i) => {
+                                const c = (r.condition || '').toLowerCase();
+                                csv += [
+                                    esc(r.plotNumber || '-'), i + 1, esc(r.itemType || '-'),
+                                    esc(r.heightCm ?? ''),
+                                    (c === 'hidup' || c === 'baik') ? '"v"' : '""',
+                                    (c === 'merana') ? '"v"' : '""',
+                                    (c === 'mati') ? '"v"' : '""',
+                                    esc(r.details || '')
+                                ].join(',') + '\n';
+                            });
+                        } else if (formVals.tsType === '2') {
+                            csv += "No Jalur,No,Nama Jenis Tanaman,Semai,Pancang,Tiang,Pohon,Keterangan\n";
+                            filtered.forEach((r, i) => {
+                                const c = (r.condition || '').toLowerCase();
+                                csv += [
+                                    esc(r.plotNumber || '-'), i + 1, esc(r.itemType || '-'),
+                                    (c === 'semai') ? '"v"' : '""',
+                                    (c === 'pancang') ? '"v"' : '""',
+                                    (c === 'tiang') ? '"v"' : '""',
+                                    (c === 'pohon') ? '"v"' : '""',
+                                    esc(r.details || '')
+                                ].join(',') + '\n';
+                            });
+                        } else {
+                            csv += "No,Jenis Satwa,Jumlah,Frekuensi Kehadiran,Umur,Keterangan Perjumpaan\n";
+                            filtered.forEach((r, i) => {
+                                const sd = parseSatwaDetails(r.details);
+                                csv += [
+                                    i + 1, esc(r.itemType || '-'), esc(r.countQty ?? ''),
+                                    esc(sd.frek), esc(r.condition || '-'), esc(sd.perj)
+                                ].join(',') + '\n';
+                            });
+                        }
+                        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                        saveAs(blob, `Tally_Sheet_${formVals.tsType}_${new Date().toISOString().slice(0, 10)}.csv`);
+                        Swal.fire('Berhasil', 'Tally Sheet ' + formVals.tsType + ' (CSV) berhasil diunduh!', 'success');
+                        return;
+                    }
+
+                    // PDF Output
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                    const titles = {
+                        '1': 'Tally Sheet 1 — PEMANTAUAN TANAMAN HASIL PEMULIHAN EKOSISTEM',
+                        '2': 'Tally Sheet 2 — PEMANTAUAN TUMBUHAN HASIL REGENERASI ALAM',
+                        '3': 'Tally Sheet 3 — PEMANTAUAN SATWA YANG HADIR'
+                    };
+                    doc.setFontSize(12);
+                    doc.setTextColor(15, 23, 42);
+                    doc.text(titles[formVals.tsType], 14, 15);
+                    doc.setFontSize(9.5);
+                    doc.text(`Nama Lokasi PE   : ${namaLokasiPE}`, 14, 23);
+                    doc.text(`Luas Areal PE    : ${luasArealPE}`, 14, 28);
+                    doc.text(`Desa / Kecamatan : ${desaKec}`, 14, 33);
+                    doc.text(`Tanggal          : ${tglPantau}`, 14, 38);
+
+                    let head = [], body = [];
+                    if (formVals.tsType === '1') {
+                        head = [['No Jalur', 'No', 'Nama Jenis Tanaman', 'Tinggi (cm)', 'Hidup', 'Merana', 'Mati', 'Keterangan']];
+                        body = filtered.map((r, i) => {
+                            const c = (r.condition || '').toLowerCase();
+                            return [
+                                r.plotNumber || '-', i + 1, r.itemType || '-',
+                                r.heightCm != null && r.heightCm !== '' ? r.heightCm : '-',
+                                (c === 'hidup' || c === 'baik') ? 'v' : '',
+                                (c === 'merana') ? 'v' : '',
+                                (c === 'mati') ? 'v' : '',
+                                r.details || ''
+                            ];
+                        });
+                    } else if (formVals.tsType === '2') {
+                        head = [['No Jalur', 'No', 'Nama Jenis Tanaman', 'Semai', 'Pancang', 'Tiang', 'Pohon', 'Keterangan']];
+                        body = filtered.map((r, i) => {
+                            const c = (r.condition || '').toLowerCase();
+                            return [
+                                r.plotNumber || '-', i + 1, r.itemType || '-',
+                                (c === 'semai') ? 'v' : '',
+                                (c === 'pancang') ? 'v' : '',
+                                (c === 'tiang') ? 'v' : '',
+                                (c === 'pohon') ? 'v' : '',
+                                r.details || ''
+                            ];
+                        });
+                    } else {
+                        head = [['No', 'Jenis Satwa', 'Jumlah', 'Frekuensi Kehadiran', 'Umur', 'Keterangan Perjumpaan']];
+                        body = filtered.map((r, i) => {
+                            const sd = parseSatwaDetails(r.details);
+                            return [
+                                i + 1, r.itemType || '-', r.countQty ?? '-',
+                                sd.frek, r.condition || '-', sd.perj
+                            ];
+                        });
+                    }
+
+                    doc.autoTable({
+                        startY: 43,
+                        head: head,
+                        body: body,
+                        styles: { fontSize: 8, cellPadding: 2, lineColor: [203, 213, 225], lineWidth: 0.2 },
+                        headStyles: { fillColor: [226, 232, 240], textColor: [15, 23, 42], fontStyle: 'bold' }
+                    });
+                    doc.save(`Tally_Sheet_${formVals.tsType}_${new Date().toISOString().slice(0, 10)}.pdf`);
+                    Swal.fire('Berhasil', `Tally Sheet ${formVals.tsType} (${body.length} baris) berhasil diunduh!`, 'success');
+                } catch (err) {
+                    Swal.fire('Gagal', err.message || String(err), 'error');
+                }
+            }
+
             async function generateBeritaAcaraPDF() {
                 Swal.fire({ title: 'Menyusun Berita Acara PDF...', text: 'Mengambil data sesuai filter & mode aktif', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
                 try {
@@ -3421,7 +3632,7 @@ foreach ($filter_keys as $key) {
         function renderTable(rows) {
             const tbody = document.getElementById('geotagsTableBody');
             tbody.innerHTML = '';
-            if (rows.length === 0) { tbody.innerHTML = '<tr><td colspan="14" align="center">Tidak ada data.</td></tr>'; return; }
+            if (rows.length === 0) { tbody.innerHTML = '<tr><td colspan="15" align="center">Tidak ada data.</td></tr>'; return; }
             const qp = new URLSearchParams(window.location.search);
 
             rows.forEach(r => {
@@ -3444,17 +3655,47 @@ foreach ($filter_keys as $key) {
                     ? `<button type="button" onclick="printQrForGeotag(${qrVal})" class="btn" style="background:#e8f5e9;color:#2E7D32;border:1px solid #a5d6a7;padding:4px 8px;font-size:12px;border-radius:6px;cursor:pointer;white-space:nowrap;font-weight:600;" title="Klik untuk Cetak Ulang QR #${qrVal}"><i class="fas fa-qrcode"></i> #${qrVal} <i class="fas fa-print" style="margin-left:4px;font-size:10px;opacity:0.8;"></i></button>`
                     : `<button type="button" onclick="printQrForGeotag(${qrTarget})" class="btn" style="background:#f5f5f5;color:#78909c;border:1px dashed #b0bec5;padding:3px 7px;font-size:11px;border-radius:6px;cursor:pointer;white-space:nowrap;" title="Belum ber-QR. Klik untuk Buat & Cetak QR"><i class="fas fa-qrcode"></i> + Buat QR</button>`;
 
-                // Badge 3 Mode (Penanaman, Pemantauan, Penilaian) + Nomor Plot
+                // Badge 3 Mode (Penanaman, Pemantauan, Penilaian) + Nomor Plot/Jalur + Project ID
                 const mode = r.activityMode || (r.source_table === 'monitoring' ? 'pemantauan' : 'penanaman');
-                const plotHtml = r.plotNumber ? `<div style="margin-top:3px;font-size:11px;font-weight:700;color:#0F172A;"><i class="fas fa-th-large" style="color:#0284C7;"></i> Plot ${r.plotNumber}</div>` : '';
-                const subHtml = r.subType ? `<div style="font-size:10.5px;color:#475569;">${r.subType}${r.countQty != null ? ' (' + r.countQty + ')' : ''}</div>` : '';
+                const subLower = (r.subType || '').toLowerCase();
+                const plotHtml = r.plotNumber ? `<div style="margin-top:3px;font-size:11px;font-weight:700;color:#0F172A;"><i class="fas fa-th-large" style="color:#0284C7;"></i> Jalur/Plot: ${r.plotNumber}</div>` : '';
+                const subHtml = r.subType ? `<div style="font-size:10.5px;color:#475569;font-weight:600;">${r.subType}</div>` : '';
+                const projHtml = r.projectId ? `<div style="font-size:10px;color:#64748b;">Project #${r.projectId}</div>` : '';
                 let typeBadge = '';
                 if (mode === 'pemantauan' || r.source_table === 'monitoring') {
-                    typeBadge = `<span style="background:#f3e5f5;color:#6a1b9a;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #e1bee7;white-space:nowrap;"><i class="fas fa-clipboard-check"></i> Pemantauan</span>${plotHtml}${subHtml}`;
+                    typeBadge = `<span style="background:#f3e5f5;color:#6a1b9a;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #e1bee7;white-space:nowrap;"><i class="fas fa-clipboard-check"></i> Pemantauan</span>${plotHtml}${subHtml}${projHtml}`;
                 } else if (mode === 'penilaian') {
-                    typeBadge = `<span style="background:#fef3c7;color:#b45309;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #fcd34d;white-space:nowrap;"><i class="fas fa-award"></i> Penilaian</span>${plotHtml}${subHtml}`;
+                    typeBadge = `<span style="background:#fef3c7;color:#b45309;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #fcd34d;white-space:nowrap;"><i class="fas fa-award"></i> Penilaian</span>${plotHtml}${subHtml}${projHtml}`;
                 } else {
-                    typeBadge = `<span style="background:#e8f5e9;color:#2e7d32;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #c8e6c9;white-space:nowrap;"><i class="fas fa-seedling"></i> Penanaman</span>${plotHtml}`;
+                    typeBadge = `<span style="background:#e8f5e9;color:#2e7d32;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px;border:1px solid #c8e6c9;white-space:nowrap;"><i class="fas fa-seedling"></i> Penanaman</span>${plotHtml}${projHtml}`;
+                }
+
+                // Kolom Ukuran / Jumlah
+                let measureParts = [];
+                if (r.heightCm != null && r.heightCm !== '') measureParts.push(`<span style="white-space:nowrap;">T: <b>${r.heightCm} cm</b></span>`);
+                if (r.diameterCm != null && r.diameterCm !== '') measureParts.push(`<span style="white-space:nowrap;">D: <b>${r.diameterCm} mm</b></span>`);
+                if (r.countQty != null && r.countQty !== '') measureParts.push(`<span style="white-space:nowrap;color:#0f766e;">Jml: <b>${r.countQty}</b></span>`);
+                const measureCell = measureParts.length ? `<div style="font-size:11.5px;line-height:1.45;">${measureParts.join('<br>')}</div>` : '<span style="color:#94a3b8;">-</span>';
+
+                // Kolom Kondisi / Klasifikasi / Umur & Keterangan Tally Sheet
+                let condCellHtml = `<span class="status-badge" style="${r.badgeStyle}">${r.condition}</span>`;
+                let detailCellHtml = `<small style="color:#475569;display:inline-block;max-width:190px;white-space:normal;word-break:break-word;">${r.details || '-'}</small>`;
+                if (subLower === 'satwa') {
+                    condCellHtml = `<span class="status-badge" style="background:#e0f2fe;color:#0369a1;">Umur: ${r.condition}</span>`;
+                    const detStr = String(r.details || '');
+                    const fm = detStr.match(/Frekuensi:\s*([^|]+)/i);
+                    const pm = detStr.match(/Perjumpaan:\s*([^|]+)/i);
+                    if (fm || pm) {
+                        detailCellHtml = `<div style="font-size:11px;line-height:1.45;white-space:nowrap;">`
+                            + (fm ? `<div>Frek: <b>${fm[1].trim()}</b></div>` : '')
+                            + (pm ? `<div>Jumpa: <b>${pm[1].trim()}</b></div>` : '')
+                            + `</div>`;
+                    }
+                } else if (subLower === 'regenerasi alam') {
+                    condCellHtml = `<span class="status-badge" style="background:#ccfbf1;color:#0f766e;">${r.condition}</span>`;
+                    if (r.details) {
+                        detailCellHtml = `<span style="background:#f1f5f9;color:#334155;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:600;">Sifat: ${r.details}</span>`;
+                    }
                 }
 
                 // ID Tampilan
@@ -3476,12 +3717,13 @@ foreach ($filter_keys as $key) {
                         <td>${typeBadge}</td>
                         <td>${qrCell}</td>
                         <td><b>${r.itemType}</b></td>
+                        <td>${measureCell}</td>
                         <td><small>${r.officers}</small></td>
                         <td>${r.locationName}</td>
                         <td><small style="font-family:monospace;">${r.lat}<br>${r.lng}</small></td>
                         <td>${r.date}</td>
-                        <td><span class="status-badge" style="${r.badgeStyle}">${r.condition}</span></td>
-                        <td><small style="color:#475569;display:inline-block;max-width:180px;white-space:normal;word-break:break-word;">${r.details || '-'}</small></td>
+                        <td>${condCellHtml}</td>
+                        <td>${detailCellHtml}</td>
                         <td align="right" style="white-space:nowrap;">
                             <button type="button" onclick="printQrForGeotag(${qrTarget})" class="btn btn-w" style="background:#8e44ad;padding:6px 9px;" title="Cetak Ulang QR Code"><i class="fas fa-qrcode"></i></button>
                             <button type="button" onclick="viewDetail(${safe})" class="btn btn-i"><i class="fas fa-eye"></i></button>
@@ -3818,6 +4060,37 @@ foreach ($filter_keys as $key) {
                     <td style="padding:10px 0;"><b>#G-${data.geotag_id}</b> (Data Penanaman Awal)</td>
                 </tr>` : '';
 
+            var subLower = String(data.subType || '').toLowerCase();
+            var measureRows = '';
+            if (data.heightCm != null && data.heightCm !== '') {
+                measureRows += `<tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-arrows-alt-v" style="width:20px; text-align:center; color:#0f766e;"></i> Tinggi</b></td><td style="padding:10px 0;"><b>${data.heightCm} cm</b></td></tr>`;
+            }
+            if (data.diameterCm != null && data.diameterCm !== '') {
+                measureRows += `<tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-ruler-horizontal" style="width:20px; text-align:center; color:#0f766e;"></i> Diameter</b></td><td style="padding:10px 0;"><b>${data.diameterCm} mm</b></td></tr>`;
+            }
+            if (data.countQty != null && data.countQty !== '') {
+                measureRows += `<tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-hashtag" style="width:20px; text-align:center; color:#0f766e;"></i> Jumlah Individu</b></td><td style="padding:10px 0;"><b>${data.countQty} individu</b></td></tr>`;
+            }
+
+            var condAndDetailRows = '';
+            if (subLower === 'satwa') {
+                var detS = String(data.details || '');
+                var fmD = detS.match(/Frekuensi:\s*([^|]+)/i);
+                var pmD = detS.match(/Perjumpaan:\s*([^|]+)/i);
+                condAndDetailRows = `
+                    <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-paw" style="width:20px; text-align:center; color:#0369a1;"></i> Umur Satwa</b></td><td style="padding:10px 0;"><span style="padding:5px 10px; border-radius:4px; font-size:12px; font-weight:bold; background:#e0f2fe; color:#0369a1;">${data.condition}</span></td></tr>
+                    <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-redo" style="width:20px; text-align:center;"></i> Frekuensi Kehadiran</b></td><td style="padding:10px 0;"><b>${fmD ? fmD[1].trim() : '-'}</b></td></tr>
+                    <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-eye" style="width:20px; text-align:center;"></i> Keterangan Perjumpaan</b></td><td style="padding:10px 0;"><b>${pmD ? pmD[1].trim() : (data.details || '-')}</b></td></tr>`;
+            } else if (subLower === 'regenerasi alam') {
+                condAndDetailRows = `
+                    <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-seedling" style="width:20px; text-align:center; color:#0f766e;"></i> Klasifikasi Pertumbuhan</b></td><td style="padding:10px 0;"><span style="padding:5px 10px; border-radius:4px; font-size:12px; font-weight:bold; background:#ccfbf1; color:#0f766e;">${data.condition}</span></td></tr>
+                    <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-tags" style="width:20px; text-align:center;"></i> Sifat Jenis</b></td><td style="padding:10px 0;"><b>${data.details || '-'}</b></td></tr>`;
+            } else {
+                condAndDetailRows = `
+                    <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-heartbeat" style="width:20px; text-align:center;"></i> Kondisi</b></td><td style="padding:10px 0;"><span style="padding:5px 10px; border-radius:4px; font-size:12px; font-weight:bold; ${badgeStyle}">${data.condition}</span></td></tr>
+                    <tr><td style="padding:10px 0; color:#555;"><b><i class="fas fa-info-circle" style="width:20px; text-align:center;"></i> Keterangan</b></td><td style="padding:10px 0;">${data.details || '-'}</td></tr>`;
+            }
+
             // DIBERI LAZY LOADING DISINI JUGA
             var html = `
                 <div style="text-align:center;margin-bottom:15px;">
@@ -3825,18 +4098,18 @@ foreach ($filter_keys as $key) {
                 </div>
                 <div style="text-align:left;">
                     <table style="width:100%; border-collapse: collapse; font-size:14px;">
-                        <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; width:35%; color:#555;"><b><i class="fas fa-tag" style="width:20px; text-align:center;"></i> Tipe Entri</b></td><td style="padding:10px 0;">${entryBadge}</td></tr>
-                        <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-hashtag" style="width:20px; text-align:center;"></i> ID Entri</b></td><td style="padding:10px 0;"><b>${displayId}</b></td></tr>
+                        <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; width:38%; color:#555;"><b><i class="fas fa-tag" style="width:20px; text-align:center;"></i> Tipe Entri</b></td><td style="padding:10px 0;">${entryBadge}</td></tr>
+                        <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-hashtag" style="width:20px; text-align:center;"></i> ID Entri</b></td><td style="padding:10px 0;"><b>${displayId}</b> (Project #${data.projectId || '-'})</td></tr>
                         ${plotRowHtml}
                         ${parentGeotagRow}
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-qrcode" style="width:20px; text-align:center; color:#8e44ad;"></i> QR Code</b></td><td style="padding:10px 0;">${qrText}</td></tr>
-                        <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-leaf" style="width:20px; text-align:center; color:#2E7D32;"></i> Jenis</b></td><td style="padding:10px 0; font-weight:bold; font-size:15px;">${data.itemType}</td></tr>
+                        <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-leaf" style="width:20px; text-align:center; color:#2E7D32;"></i> Jenis / Spesies</b></td><td style="padding:10px 0; font-weight:bold; font-size:15px;">${data.itemType}</td></tr>
+                        ${measureRows}
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-user-tag" style="width:20px; text-align:center; color:#1976d2;"></i> Petugas</b></td><td style="padding:10px 0;">${data.officers || '-'}</td></tr>
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-map-marker-alt" style="width:20px; text-align:center; color:#d32f2f;"></i> Lokasi</b></td><td style="padding:10px 0;">${data.locationName}</td></tr>
-                        <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-heartbeat" style="width:20px; text-align:center;"></i> Kondisi</b></td><td style="padding:10px 0;"><span style="padding:5px 10px; border-radius:4px; font-size:12px; font-weight:bold; ${badgeStyle}">${data.condition}</span></td></tr>
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="fas fa-globe" style="width:20px; text-align:center;"></i> Koordinat</b></td><td style="padding:10px 0; font-family:monospace;">${data.latitude}, ${data.longitude}</td></tr>
                         <tr style="border-bottom:1px solid #eee;"><td style="padding:10px 0; color:#555;"><b><i class="far fa-clock" style="width:20px; text-align:center;"></i> Waktu Sesi</b></td><td style="padding:10px 0;">${data.timestamp}</td></tr>
-                        <tr><td style="padding:10px 0; color:#555;"><b><i class="fas fa-info-circle" style="width:20px; text-align:center;"></i> Keterangan</b></td><td style="padding:10px 0;">${data.details || '-'}</td></tr>
+                        ${condAndDetailRows}
                     </table>
                 </div>`;
 
